@@ -717,7 +717,7 @@ class Workbench:
 
     def about(self):
         from resident import APP
-        self.notice(f"微桥   0.3.0  开发版\nWeixin Codex Bridge\nMIT License\n\n{APP}")
+        self.notice(f"微桥   0.3.0\nWeixin Codex Bridge\nMIT License\n\n{APP}")
 
     def clear_history(self):
         if self.confirm("清除所有智能体的已回传记录、中断任务和上次结果？\n待回传任务、用量和原生会话将保留。"):

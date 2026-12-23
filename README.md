@@ -2,11 +2,11 @@
 
 在手机上交办任务，在 Windows 上查看进度。先用微信 ClawBot 绑定本机，再按需接入其他私聊渠道。发「去网站项目，检查最近的修改」即可选项目并继续工作。
 
-**v0.3.0 开发版，尚未发布。** 本分支新增换号前验证、按项目接续最近会话、任务记录和每日用量上限，支持自行构建免装 Python 的 Windows x64 便携版。已发布版本的功能以对应版本说明为准。
+**[下载微桥 v0.3.0 · Windows x64 便携版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)**　完整解压后运行 `Weiqiao.exe`，无需安装 Python。程序未签名，请核对 [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt)。智能体客户端和账号需单独准备。
 
 ![微桥工作台示例数据](design/weiqiao/desktop.png)
 
-[下载安装包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/latest) · [安全与隐私](SECURITY.md) · [报告问题](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues)
+[发布说明](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/latest) · [任务记录](design/weiqiao/history.png) · [安全与隐私](SECURITY.md) · [报告问题](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues)
 
 这是一个独立社区项目，与腾讯、微信、OpenAI 及 OpenClaw 均无官方隶属关系。它使用腾讯公开的 [iLink 协议说明](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md) 和本机 [Codex CLI](https://developers.openai.com/codex/noninteractive/)。不需要 OpenClaw 网关、自建服务器或公网入站端口。
 

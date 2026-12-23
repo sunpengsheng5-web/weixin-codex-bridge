@@ -1,8 +1,8 @@
-# 微桥 Windows x64 便携版
+# 微桥 v0.3.0 Windows x64 便携版
 
 ## 使用
 
-1. 将整个 ZIP 解压到可信的本地目录。请保留 Weiqiao.exe 与同级 _internal 子目录，不能只移动 EXE。运行微桥无需安装 Python。
+1. 从 [GitHub 发布页](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) 下载 `Weiqiao-Windows-x64-portable.zip`，将整个 ZIP 解压到可信的本地目录。请保留 `Weiqiao.exe` 与同级 `_internal` 子目录，不能只移动 EXE。运行微桥无需安装 Python。
 2. 先准备所需模型。Codex 需要本机已登录的 Windows Codex，Claude 需要已登录的 Claude Code，DeepSeek 需要本机 Claude Code 和 DeepSeek API 密钥。模型客户端、账号、密钥均未打入包内。各平台服务可能收费。
 3. 双击 Weiqiao.exe，按提示连接微信。其他渠道需在应用内单独配置。仅连接本人可控制的账号，并选择可信项目目录。关闭窗口后程序可留在托盘，完全退出请使用托盘菜单。
 4. 如需更换目录或升级，先关闭登录时启动，再从托盘退出，解压到新目录后按需重新开启。请勿与源码版同时运行。已登记其他启动快捷方式时，程序不会覆盖该快捷方式。
