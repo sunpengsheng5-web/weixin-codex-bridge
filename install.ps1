@@ -1,0 +1,222 @@
+﻿#requires -Version 5.1
+# Current-user Windows installer for the verified portable release.
+[CmdletBinding()]
+param(
+    [string]$PackagePath,
+    [switch]$NoLaunch,
+    [switch]$NoShortcut
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$version = 'v0.3.0'
+$assetName = 'Weiqiao-Windows-x64-portable.zip'
+$assetUrl = "https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/$version/$assetName"
+$zipHash = 'e2c921a086390792fc160ccc2410ec47d7d6e309322b3cc49df0357723b8b8dc'
+$treeHash = '720ede78c5ab038dd3124eb5bb4f38604ff99db3d8d78adb6f41ad1115a1e196'
+
+function Test-WeiqiaoRunning {
+    foreach ($name in 'Local\WeixinCodexChatSupervisorV2', 'Local\WeixinCodexChatLauncherV1') {
+        $handle = $null
+        if ([Threading.Mutex]::TryOpenExisting($name, [ref]$handle)) {
+            $handle.Dispose()
+            return $true
+        }
+    }
+    return $false
+}
+
+function Assert-WeiqiaoFolder([string]$Path) {
+    $info = Get-Item -LiteralPath $Path -Force
+    if (!$info.PSIsContainer -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "目录类型不符合要求，未覆盖任何文件。请检查 $Path"
+    }
+}
+
+function Get-WeiqiaoHash([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
+
+function Save-WeiqiaoPackage([string]$Destination) {
+    for ($tryNumber = 1; $tryNumber -le 3; $tryNumber++) {
+        try {
+            Write-Output "正在从 GitHub 下载微桥 $version …"
+            Invoke-WebRequest -UseBasicParsing -Uri $assetUrl -OutFile $Destination -TimeoutSec 600
+            if ((Get-Item -LiteralPath $Destination).Length -eq 40643792) { return }
+        } catch {
+            # Signed redirect URLs are temporary. Never copy them into diagnostics.
+        }
+        if ($tryNumber -lt 3) {
+            Write-Output '下载中断或文件不完整，正在重试。'
+            Start-Sleep -Seconds (2 * $tryNumber)
+        }
+    }
+    throw "未能下载完整的便携包。可从发布页下载 $assetName 后，使用 -PackagePath 指定本地 ZIP。"
+}
+
+function Assert-WeiqiaoFiles([string]$Path) {
+    # Hash the ordered list of file hashes and relative paths. The expected
+    # value lives here, outside the installed tree, including on repeat runs.
+    $paths = [Collections.Generic.List[string]]::new()
+    $dirs = [Collections.Generic.Stack[string]]::new()
+    $dirs.Push($Path)
+    while ($dirs.Count) {
+        $dir = $dirs.Pop()
+        Assert-WeiqiaoFolder $dir
+        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($dir)) {
+            $attr = [IO.File]::GetAttributes($entry)
+            if ($attr -band [IO.FileAttributes]::ReparsePoint) { throw '程序目录含重定向链接，已停止。' }
+            if ($attr -band [IO.FileAttributes]::Directory) {
+                $dirs.Push($entry)
+            } else {
+                $paths.Add($entry.Substring($Path.Length+1).Replace('\','/'))
+            }
+        }
+    }
+    $paths.Sort([StringComparer]::Ordinal)
+    $manifest = [Text.StringBuilder]::new()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($relative in $paths) {
+            $stream = [IO.File]::OpenRead([IO.Path]::Combine($Path,$relative))
+            try { $bytes = $sha.ComputeHash($stream) } finally { $stream.Dispose() }
+            $digest = [BitConverter]::ToString($bytes).Replace('-','').ToLowerInvariant()
+            [void]$manifest.Append($digest).Append('  ').Append($relative).Append([char]10)
+        }
+        $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($manifest.ToString()))
+        if ([BitConverter]::ToString($bytes).Replace('-','') -ne $treeHash) {
+            throw '程序文件有缺失或改动，未覆盖或启动。请检查安装目录，或完整解压官方便携包到新目录。'
+        }
+    } finally { $sha.Dispose() }
+}
+
+function Test-WeiqiaoPackage([string]$Folder, [string]$Report) {
+    $exe = Join-Path $Folder 'Weiqiao.exe'
+    $test = Start-Process -FilePath $exe -ArgumentList '--self-test',('"{0}"' -f $Report) -WorkingDirectory $Folder -WindowStyle Hidden -PassThru
+    if (!$test.WaitForExit(120000)) {
+        $test.Kill()
+        [void]$test.WaitForExit(5000)
+        throw '微桥离线自检超时。'
+    }
+    if ($test.ExitCode -ne 0 -or !(Test-Path -LiteralPath $Report -PathType Leaf)) { throw '微桥离线自检失败。' }
+    $result = Get-Content -LiteralPath $Report -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($result.ok -ne $true -or $result.channels -notcontains 'weixin') { throw '微桥自检报告异常。' }
+    Write-Output 'SELF_TEST_OK 微桥离线自检通过。'
+}
+
+function Install-WeiqiaoShortcut([string]$Exe, [string]$Programs) {
+    if (!$Programs) { throw '找不到当前用户的开始菜单目录。' }
+    $path = Join-Path $Programs '微桥.lnk'
+    if (Test-Path -LiteralPath $path) {
+        Write-Output '开始菜单已有同名快捷方式，已保留。'
+        return
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($path)
+    $link.TargetPath = $Exe
+    $link.WorkingDirectory = [IO.Path]::GetDirectoryName($Exe)
+    $link.IconLocation = "$Exe,0"
+    $link.Save()
+    Write-Output '已添加开始菜单快捷方式「微桥」。'
+}
+
+function Start-WeiqiaoApp([string]$Exe) {
+    if (Test-WeiqiaoRunning) {
+        Write-Output 'ALREADY_RUNNING 微桥已在运行，请从任务栏右下角的托盘图标打开。'
+        return
+    }
+    $file = Join-Path $env:LOCALAPPDATA 'WeixinCodexChat\status.json'
+    # The main window must be available for the user to scan and authorize.
+    $proc = Start-Process -FilePath $Exe -WorkingDirectory ([IO.Path]::GetDirectoryName($Exe)) -PassThru
+    for ($i = 0; $i -lt 90; $i++) {
+        Start-Sleep -Milliseconds 500
+        if ($proc.HasExited) {
+            if (Test-WeiqiaoRunning) { Write-Output 'ALREADY_RUNNING 请从托盘打开微桥。'; return }
+            throw '微桥启动后已退出，请检查 Windows 提示。'
+        }
+        try {
+            $state = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($state.supervisor -ne $proc.Id) { continue }
+            $worker = Get-Process -Id ([int]$state.pid) -ErrorAction Stop
+            if ($worker.Path -ne $Exe) { continue }
+        } catch { continue }
+        switch ($state.stage) {
+            { $_ -in 'qr','scanned','pin','authorize' } {
+                Write-Output 'USER_ACTION 微桥已启动。请本人在电脑和微信上完成扫码与授权。'
+                return
+            }
+            { $_ -in 'ready','waiting','thinking','replied','receiving' } {
+                Write-Output 'RUNNING 微桥已启动，微信已连接。'
+                return
+            }
+            { $_ -in 'error','expired','storage','network' } {
+                Write-Output 'CHECK_CONNECTION 微桥已启动。请在窗口中检查微信授权和网络。'
+                return
+            }
+        }
+    }
+    Write-Output 'START_UNCONFIRMED 已发起启动，尚未确认就绪。请检查微桥窗口或托盘。'
+}
+
+if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitOperatingSystem -or
+    ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64')) {
+    throw '此安装程序仅适用于 Windows x64。'
+}
+if (!$NoLaunch -and (Test-WeiqiaoRunning)) {
+    Write-Output 'ALREADY_RUNNING 微桥已在运行，保留当前版本和任务。请单击托盘图标打开。'
+    return
+}
+if (!$env:LOCALAPPDATA -or $env:LOCALAPPDATA -notmatch '^[A-Za-z]:\\') {
+    throw '找不到当前 Windows 用户的本地应用目录。'
+}
+$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\Weiqiao'))
+$target = Join-Path $base $version
+$exe = Join-Path $target 'Weiqiao.exe'
+[void][IO.Directory]::CreateDirectory($base)
+Assert-WeiqiaoFolder $base
+$work = Join-Path $base ('.install-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+try {
+    $report = Join-Path $work 'self-test.json'
+    if (Test-Path -LiteralPath $target) {
+        Assert-WeiqiaoFiles $target
+        Test-WeiqiaoPackage $target $report
+        Write-Output "REUSED 已验证并复用 $exe"
+    } else {
+        $zip = Join-Path $work $assetName
+        if ($PackagePath) {
+            Copy-Item -LiteralPath $PackagePath -Destination $zip -ErrorAction Stop
+        } else {
+            Save-WeiqiaoPackage $zip
+        }
+        if ((Get-WeiqiaoHash $zip) -ne $zipHash) {
+            throw '安装包 SHA-256 不匹配，未解压或运行。请从项目发布页重新下载。'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip,$work)
+        $staged = Join-Path $work 'Weiqiao'
+        Assert-WeiqiaoFiles $staged
+        Test-WeiqiaoPackage $staged $report
+        [IO.Directory]::Move($staged,$target)
+        Write-Output "INSTALLED 已安装 $exe"
+    }
+} finally {
+    # Only the unique temporary folder created by this invocation is disposable.
+    $resolved = [IO.Path]::GetFullPath($work)
+    if ([IO.Path]::GetDirectoryName($resolved) -eq $base -and
+        [IO.Path]::GetFileName($resolved) -match '^\.install-[0-9a-f]{32}$' -and
+        (Test-Path -LiteralPath $resolved -PathType Container)) {
+        Assert-WeiqiaoFolder $resolved
+        Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Continue
+    }
+}
+if (!$NoShortcut) {
+    try { Install-WeiqiaoShortcut $exe ([Environment]::GetFolderPath('Programs')) }
+    catch { Write-Warning "未能创建快捷方式。可直接打开 $exe" }
+}
+if (!$NoLaunch) { Start-WeiqiaoApp $exe }
