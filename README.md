@@ -2,7 +2,17 @@
 
 在手机上交办任务，在 Windows 上查看进度。先用微信 ClawBot 绑定本机，再按需接入其他私聊渠道。发「去网站项目，检查最近的修改」即可选项目并继续工作。
 
-**[下载微桥 v0.3.0 · Windows x64 便携版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)**　完整解压后运行 `Weiqiao.exe`，无需安装 Python。程序未签名，请核对 [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt)。智能体客户端和账号需单独准备。
+## 一句话安装
+
+在 Windows x64 电脑上，把下面这句发给能执行本机命令的 Codex、Claude Code 等智能体。
+
+```text
+请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md 帮我安装并启动微桥。
+```
+
+智能体会[下载、校验、安装并启动微桥](INSTALL.md)。首次使用时，请本人用微信扫码、在电脑上确认授权。已有实例会继续运行。无需管理员权限、Python 或 OpenClaw。
+
+**[手动下载 v0.3.0 · Windows x64 便携版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)**　完整解压后运行 `Weiqiao.exe`。程序未签名，请核对 [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt)。智能体客户端和账号需单独准备。
 
 ![微桥工作台示例数据](design/weiqiao/desktop.png)
 
@@ -13,7 +23,7 @@
 > [!WARNING]
 > **扫码账号可以操作这台电脑。** 程序可以读取本机会话与文件，切换到其他工作目录，运行命令，发起网络请求，调用已配置的工具，并把结果发回微信。请使用本人独享的 Windows 账户和微信，先在无敏感数据的测试目录中试用。不要向他人展示二维码。详细边界见 [安全说明](SECURITY.md)。
 
-## 第一次安装
+## 手动安装与首次使用
 
 **Windows x64 用户选便携版。** 无需安装 Python 或 OpenClaw。微桥负责收发任务，电脑上还需要一个可用的智能体。下面以 Codex 为例。
 

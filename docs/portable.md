@@ -1,5 +1,7 @@
 # 微桥 v0.3.0 Windows x64 便携版
 
+已在本机使用 Codex 或 Claude Code 的用户，可以直接[复制一句安装指令](https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md)，自动下载、校验、安装并启动微桥。只需本人完成微信绑定和授权。下文也提供手动安装方法。
+
 ## 下载与启动
 
 请在联网的 Windows x64 电脑上操作，手机微信需要能使用 ClawBot。便携版已带 Python 运行环境，无需安装 OpenClaw。微桥本身未签名，只从[项目发布页](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0)下载。
