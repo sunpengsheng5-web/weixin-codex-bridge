@@ -28,7 +28,7 @@ FONT="Microsoft YaHei UI"
 SYMBOL="Segoe MDL2 Assets"
 ASSETS=Path(__file__).resolve().parent/"assets"
 AGENTS={"codex":"Codex","claude":"Claude Code","deepseek":"DeepSeek"}
-TAB_NAMES=("运行日志","任务队列","会话","定时任务")
+TAB_NAMES=("运行日志","任务队列","会话","定时任务","任务记录")
 COLORS={"微信":GREEN,"项目":ACCENT,"任务":"#78c9f6","定时":"#d4a6ff","系统":DIM,"异常":RED}
 
 
@@ -189,11 +189,17 @@ class Workbench:
         self.run=self.label(tools,"等待连接",TEXT,13,True)
         self.run.pack(side="left",padx=(0,u(20)))
         self.metrics=[]
-        for title in ("排队","模型调用","已回复"):
+        for title in ("排队","今日任务","已回复"):
             tk.Frame(tools,bg=BORDER,width=1,height=u(15)).pack(side="left")
-            self.label(tools,title,DIM,12).pack(side="left",padx=(u(16),u(7)))
+            name=self.label(tools,title,DIM,12)
+            name.pack(side="left",padx=(u(12),u(6)))
             val=self.label(tools,"0",TEXT,14,True,face="Segoe UI")
-            val.pack(side="left",padx=(0,u(17)))
+            val.pack(side="left",padx=(0,u(13)))
+            if title=="今日任务":
+                name.config(text="今日任务 ▾",fg=ACCENT)
+                for control in (name,val):
+                    control.config(cursor="hand2")
+                    control.bind("<Button-1>",lambda e:self.usage())
             self.metrics.append(val)
         self.hide=Button(self,tools,"后台运行",window.hide,"\ue921",h=30)
         self.hide.pack(side="right",padx=(u(9),u(18)))
@@ -212,7 +218,7 @@ class Workbench:
         self.tabs=[]
         for i,title in enumerate(TAB_NAMES):
             tab=tk.Frame(self.toolbar,bg=BASE,cursor="hand2")
-            tab.pack(side="left",padx=(u(18 if i==0 else 12),u(10)),fill="y")
+            tab.pack(side="left",padx=(u(18 if i==0 else 10),u(9)),fill="y")
             line=tk.Frame(tab,height=u(2),bg=BASE)
             line.pack(side="bottom",fill="x")
             lbl=self.label(tab,title,DIM,13)
@@ -342,7 +348,7 @@ class Workbench:
             self.draw_log([])
 
     def focus_search(self):
-        if self.tab not in (0,2):
+        if self.tab not in (0,2,4):
             self.show_tab(0)
         self.find.focus_set()
         self.find.select_range(0,"end")
@@ -367,11 +373,11 @@ class Workbench:
         for item in self.options.winfo_children():
             item.destroy()
         u=self.u
-        if index in (0,2):
+        if index in (0,2,4):
             search=tk.Frame(self.options,bg=SURFACE,highlightbackground=BORDER,highlightthickness=1)
             search.pack(side="left",padx=u(5))
             self.label(search,"\ue721",DIM,13,face=SYMBOL).pack(side="left",padx=u(8))
-            self.find=tk.Entry(search,bd=0,width=14,bg=SURFACE,fg=TEXT,insertbackground=TEXT,
+            self.find=tk.Entry(search,bd=0,width=10 if index==2 else 14,bg=SURFACE,fg=TEXT,insertbackground=TEXT,
                                font=self.f(12),textvariable=self.search)
             self.find.pack(side="left",pady=u(5))
             self.find.bind("<Return>",lambda e:self.filter())
@@ -379,7 +385,8 @@ class Workbench:
             [("复制",self.copy_log),("清空",self.clear_logs)],
             [("清空队列",self.clear_queue)],
             [("上一页",lambda:self.move_page(-1)),("下一页",lambda:self.move_page(1)),("接续会话",self.row_action)],
-            [("刷新",self.refresh),("取消定时",self.row_action),("新建定时",self.schedule)]
+            [("刷新",self.refresh),("取消定时",self.row_action),("新建定时",self.schedule)],
+            [("查看",self.row_action),("清除记录",self.clear_history)]
         ]
         for title,fn in buttons[index]:
             Button(self,self.options,title,fn,flat=True,h=29).pack(side="left")
@@ -387,12 +394,14 @@ class Workbench:
             self.log.pack(expand=True,fill="both")
             self.scroll.configure(command=self.log.yview)
         else:
-            cols=((),("状态","项目","任务"),("会话","项目","最近更新"),("编号","计划","项目","任务"))[index]
+            cols=((),("状态","项目","任务"),("会话","项目","最近更新"),("编号","计划","项目","任务"),
+                  ("时间","来源","项目","任务","智能体","状态","回传"))[index]
             self.table.configure(columns=cols)
-            widths=((),(110,215,395),(345,195,170),(70,180,150,300))[index]
+            widths=((),(110,215,395),(345,195,170),(70,180,150,300),(112,94,104,170,105,68,78))[index]
             for i,(col,width) in enumerate(zip(cols,widths)):
                 self.table.heading(col,text="   "+col,anchor="w")
-                self.table.column(col,anchor="w",width=u(width),minwidth=u(52),stretch=True)
+                self.table.column(col,anchor="w",width=u(width),minwidth=u(52),
+                                  stretch=index!=4 or i in (2,3))
             self.table.pack(expand=True,fill="both")
             self.scroll.configure(command=self.table.yview)
         self.search.set("")
@@ -418,7 +427,7 @@ class Workbench:
             return
         chat=self.w.chat
         data=[]
-        empty=("","暂无任务","暂无会话","暂无定时任务")[self.tab]
+        empty=("","暂无任务","暂无会话","暂无定时任务","暂无任务记录")[self.tab]
         try:
             if self.tab==1:
                 data=[(str(i),row) for i,row in enumerate(self.snapshot.get("queue",()))]
@@ -434,15 +443,25 @@ class Workbench:
                     label=when.strftime("每天 %H:%M" if job["daily"] else "%Y-%m-%d %H:%M")
                     data.append((job["id"],("#"+job["id"],label,Path(job["root"]).name,
                                             " ".join(job["text"].split())[:80])))
+            elif self.tab==4 and chat:
+                if self.search.get().strip():
+                    empty="没有匹配的任务"
+                for r in chat.desktop_records():
+                    row=tuple(r[k] for k in ("when","source","project","title","agent","status","delivery"))
+                    if self.match((*row,"#"+str(r["number"]),r["root"],r["result"])):
+                        data.append((str(r["number"]),row))
         except (OSError,RuntimeError,ValueError):
             empty="读取失败"
         if (data,empty)==self.last_rows:
             return
         self.last_rows=(data,empty)
         self.rows=data
+        selected=self.table.selection()
         self.table.delete(*self.table.get_children())
         for key,values in data:
             self.table.insert("","end",iid=key,values=["  "+str(v) for v in values])
+        if self.tab==4 and selected and self.table.exists(selected[0]):
+            self.table.selection_set(selected[0])
         if not data:
             self.empty.config(text=empty)
             self.empty.place(relx=.5,rely=.52,anchor="center")
@@ -458,6 +477,8 @@ class Workbench:
         elif self.tab==3 and self.confirm("取消定时任务 #"+sel[0]+"？"):
             self.perform(lambda c:c.desktop_schedule("取消定时 "+sel[0]))
             self.fill_table()
+        elif self.tab==4:
+            self.record(int(sel[0]))
 
     def render_path(self):
         path=self.snapshot.get("root","")
@@ -518,34 +539,46 @@ class Workbench:
         elapsed=snapshot.get("elapsed",0)
         progress=snapshot.get("progress","空闲") if ok else "未连接"
         if busy:
-            progress=progress[:13]+f"  {elapsed//60:02}:{elapsed%60:02}"
+            progress=progress[:9]+f"  {elapsed//60:02}:{elapsed%60:02}"
         self.run.config(text=progress)
         self.run_dot.config(fg=ACCENT if busy else GREEN if ok else MUTED)
-        for label,value in zip(self.metrics,[snapshot.get("waiting",0),snapshot.get("calls",0),self.w.count]):
+        budget=snapshot.get("budget",{})
+        total=str(budget.get("used",snapshot.get("calls",0)))
+        if budget.get("limit"):
+            total+="/"+str(budget["limit"])
+        self.metrics[1].config(fg=AMBER if budget.get("exhausted") else TEXT)
+        for label,value in zip(self.metrics,[snapshot.get("waiting",0),total,self.w.count]):
             label.config(text=value)
         hub=self.w.hub
-        states=hub.snapshot() if hub else {}
+        details=hub.details() if hub else {}
         online=ok and bool(chat.online.is_set())
         bound=bool(self.w.bound)
         for key,lbl in self.labels.items():
-            joined=bound if key=="weixin" else key in states
-            state=("online" if online else "offline") if key=="weixin" else states.get(key)
+            detail=details.get(key,{})
+            joined=bound if key=="weixin" else detail.get("verified")
+            state=("online" if online else "offline") if key=="weixin" else detail.get("state")
             msg="未接入"
             color=MUTED
-            if joined:
+            if detail.get("validating"):
+                msg,color=("验证新账号" if joined else "验证中"),AMBER
+            elif detail.get("rejected"):
+                msg,color=("换号失败",AMBER) if joined else ("验证失败",RED)
+            elif joined:
                 msg="●  已接入"
                 color=GREEN
                 if state!="online":
-                    msg="已接入 · "+STATES.get(state,"离线")
+                    msg=STATES.get(state,"离线")
                     color=AMBER
+            elif detail:
+                msg,color=("验证失败",RED) if state=="error" else ("连接中",AMBER)
             lbl.config(text=msg,fg=color)
         stamp=self.w.last_poll
-        count=int(online)+sum(v=="online" for v in states.values())
+        count=int(online)+sum(v["state"]=="online" and v["verified"] for v in details.values())
         self.status.config(text=f"在线渠道  {count} / {len(LABELS)}    ·    "+(
             "托盘已启用" if self.w.tray.registered else "托盘不可用"))
         self.thread.config(text=("会话  "+snapshot["thread"][:8]) if snapshot.get("thread") else "新会话")
         self.connection_time.config(text="最近同步  "+(time.strftime("%H:%M:%S",time.localtime(stamp)) if stamp else "—"))
-        if self.tab==1:
+        if self.tab in (1,4):
             self.fill_table()
         if self.tab==3 and time.monotonic()-self.last_sync>10:
             self.last_sync=time.monotonic()
@@ -610,6 +643,7 @@ class Workbench:
                  ("新会话",self.new_session,"Ctrl+N"),("历史会话",lambda:self.show_tab(2)),
                  ("选择智能体",self.agents)],
             "T":[("停止当前任务",self.stop_task),("清空队列",self.clear_queue),
+                 ("任务记录",lambda:self.show_tab(4)),("用量与限额…",self.usage),
                  None,("新建定时任务…",self.schedule),("定时任务",lambda:self.show_tab(3))],
             "V":[(n,lambda j=i:self.show_tab(j)) for i,n in enumerate(TAB_NAMES)]+[
                  None,("搜索",self.focus_search,"Ctrl+F"),("刷新",self.refresh,"F5")],
@@ -676,24 +710,148 @@ class Workbench:
             self.w.close()
 
     def help(self):
-        self.notice("微信里发「项目」后回复编号，或说「切到项目名」。\n"
-                    "发「状态」查询进度，发「停止」中断任务。\n\n"
+        self.notice("发「项目」后回复编号，或说「回到网站项目，接着整理周报」。\n"
+                    "发「任务记录」查看结果，「今日用量」查次数，「停止」中断任务。\n\n"
                     "同一智能体的所有接入账号共享项目与会话。文字结果回到原私聊。\n"
                     "附件和定时任务目前通过微信处理。")
 
     def about(self):
-        self.notice("微桥   0.2.0  开发版\nWeixin Codex Bridge\nMIT License")
+        from resident import APP
+        self.notice(f"微桥   0.3.0  开发版\nWeixin Codex Bridge\nMIT License\n\n{APP}")
 
-    def form(self,title,fields,action,submit="保存",note=""):
+    def clear_history(self):
+        if self.confirm("清除所有智能体的已回传记录、中断任务和上次结果？\n待回传任务、用量和原生会话将保留。"):
+            self.perform(lambda c:c.desktop_clear_records())
+
+    def record(self,number):
+        chat=self.w.chat
+        item=next((r for r in chat.desktop_records() if r["number"]==number),None)
+        if not item:
+            self.refresh()
+            return
+        u=self.u
+        win,box=self.dialog("任务记录  #"+str(number),True)
+        win.minsize(u(460),u(310))
+        title=self.label(box,item["title"] or "附件任务",TEXT,15,True)
+        title.config(wraplength=u(557),justify="left")
+        title.pack(fill="x")
+        meta=[item[k] for k in ("when","source","agent","status","delivery")]
+        if "duration" in item:
+            meta.append(str(item["duration"])+" 秒")
+        self.label(box,"   ·   ".join(meta),DIM,12).pack(fill="x",pady=(u(8),u(4)))
+        path=self.label(box,item["root"],ACCENT,12)
+        path.config(cursor="hand2",wraplength=u(557),justify="left")
+        path.pack(fill="x",pady=(0,u(12)))
+        path.bind("<Button-1>",lambda _:self.copy(item["root"]))
+        result=item["result"]
+        footer=tk.Frame(box,bg=PANEL)
+        footer.pack(side="bottom",fill="x",pady=(u(13),0))
+        def run(fn):
+            if self.w.chat is not chat:
+                win.destroy()
+                return
+            if self.perform(fn):
+                win.destroy()
+        if item["delivery"]=="待回传":
+            def resend():
+                if self.confirm("将缓存结果补发至原私聊？"):
+                    run(lambda c:c.desktop_resend(number))
+            Button(self,footer,"补发结果",resend,primary=True).pack(side="right")
+        elif item.get("thread") and item["provider"]=="codex" and item["outcome"]!="running":
+            Button(self,footer,"接续会话",lambda:run(lambda c:c.desktop_resume_record(number)),
+                   primary=True).pack(side="right")
+        if result:
+            Button(self,footer,"复制结果",lambda:self.copy(result)).pack(side="right",padx=(0,u(8)))
+        usage=item.get("usage",{})
+        tokens=[f"{name} {usage[k]:,}" for k,name in
+                (("input_tokens","输入"),("output_tokens","输出")) if k in usage]
+        if tokens:
+            self.label(footer,"   ".join(tokens)+" tokens",DIM,11).pack(side="left",fill="y")
+        body=tk.Text(box,bg=LOG,fg=TEXT,relief="flat",wrap="char",font=self.f(13),
+                     padx=u(12),pady=u(10),width=66,height=13,spacing3=u(4),
+                     selectbackground="#3b4c76",cursor="xterm",highlightthickness=0)
+        scroll=ttk.Scrollbar(box,orient="vertical",command=body.yview)
+        body.pack(fill="both",expand=True)
+        def scroll_changed(start,end):
+            if float(start)<=0 and float(end)>=1:
+                scroll.pack_forget()
+            elif not scroll.winfo_manager():
+                scroll.pack(side="right",fill="y",before=body)
+            scroll.set(start,end)
+        body.configure(yscrollcommand=scroll_changed)
+        body.insert("1.0",result or item["status"])
+        body.configure(state="disabled")
+        self.present(win,body)
+
+    def usage(self):
+        chat=self.w.chat
+        if not chat or chat.stopped():
+            self.notice("请先连接微信主账号。")
+            return
+        budget=chat.desktop_snapshot()["budget"]
+        u=self.u
+        win,box=self.dialog("用量与限额")
+        self.label(box,f"今日模型任务    {budget['used']} 次",TEXT,16,True).pack(anchor="w")
+        line="     ".join(f"{name}  {budget['counts'].get(k,0)}" for k,name in AGENTS.items())
+        self.label(box,line,DIM,12).pack(anchor="w",pady=(u(6),u(18)))
+        self.rule(box)
+        row=tk.Frame(box,bg=PANEL)
+        row.pack(fill="x",pady=(u(16),u(10)))
+        self.label(row,"每日任务上限    0 为不限",TEXT,13).pack(side="left")
+        limit=tk.Entry(row,bd=0,width=9,bg=LOG,fg=TEXT,insertbackground=TEXT,
+                       font=self.f(14),justify="center",highlightthickness=1,
+                       highlightbackground=BORDER,highlightcolor=ACCENT)
+        limit.insert(0,str(budget["limit"]))
+        limit.pack(side="right",ipady=u(4),padx=(u(28),0))
+        keep=tk.BooleanVar(win,value=budget["keep"])
+        tk.Checkbutton(box,text="保留最近 30 条任务记录",variable=keep,bg=PANEL,fg=TEXT,
+                       activebackground=PANEL,activeforeground=TEXT,selectcolor=LOG,
+                       font=self.f(13),borderwidth=0,highlightthickness=0).pack(anchor="w")
+        self.label(box,"按任务启动次数统计，含失败和定时任务。",DIM,12).pack(anchor="w",pady=(u(10),u(16)))
+        self.rule(box)
+        footer=tk.Frame(box,bg=PANEL)
+        footer.pack(fill="x",pady=(u(14),0))
+        def save(*_):
+            raw=limit.get().strip()
+            if not raw.isdecimal() or len(raw)>5:
+                messagebox.showinfo("用量与限额","请输入 0 到 99999 之间的整数。",parent=win)
+                return
+            if budget["keep"] and not keep.get() and not self.confirm(
+                    "关闭后会清除已回传记录、中断任务和上次结果。继续？"):
+                return
+            if self.w.chat is not chat or self.perform(lambda c:c.desktop_preferences(int(raw),keep.get())):
+                win.destroy()
+        Button(self,footer,"保存",save,primary=True).pack(side="right")
+        Button(self,footer,"取消",win.destroy).pack(side="right",padx=u(8))
+        win.bind("<Return>",save)
+        limit.select_range(0,"end")
+        self.present(win,limit)
+
+    def dialog(self,title,resizable=False):
         win=tk.Toplevel(self.root,bg=PANEL)
         win.withdraw()
         win.title(title)
-        win.resizable(False,False)
+        win.resizable(resizable,resizable)
         win.transient(self.root)
         dark_title(win)
         u=self.u
         box=tk.Frame(win,bg=PANEL,padx=u(22),pady=u(18))
-        box.pack()
+        box.pack(fill="both",expand=True)
+        return win,box
+
+    def present(self,win,focus):
+        win.bind("<Escape>",lambda e:win.destroy())
+        win.update_idletasks()
+        x=self.root.winfo_rootx()+(self.root.winfo_width()-win.winfo_reqwidth())//2
+        y=self.root.winfo_rooty()+(self.root.winfo_height()-win.winfo_reqheight())//2
+        win.geometry(f"+{max(x,0)}+{max(y,0)}")
+        win.deiconify()
+        win.grab_set()
+        focus.focus_set()
+
+    def form(self,title,fields,action,submit="保存",note=""):
+        win,box=self.dialog(title)
+        u=self.u
         inputs={}
         for key,label in fields:
             self.label(box,label,DIM,12).pack(anchor="w",pady=(u(5),u(3)))
@@ -717,14 +875,7 @@ class Workbench:
         Button(self,footer,submit,accept,primary=True).pack(side="right")
         Button(self,footer,"取消",win.destroy).pack(side="right",padx=u(8))
         win.bind("<Return>",accept)
-        win.bind("<Escape>",lambda e:win.destroy())
-        win.update_idletasks()
-        x=self.root.winfo_rootx()+(self.root.winfo_width()-win.winfo_reqwidth())//2
-        y=self.root.winfo_rooty()+(self.root.winfo_height()-win.winfo_reqheight())//2
-        win.geometry(f"+{max(x,0)}+{max(y,0)}")
-        win.deiconify()
-        win.grab_set()
-        next(iter(inputs.values())).focus_set()
+        self.present(win,next(iter(inputs.values())))
 
     def schedule(self):
         def create(values):
@@ -760,7 +911,8 @@ class Workbench:
             self.notice("请先接入微信主账号。")
             return
         name=LABELS[kind]
-        connected=kind in hub.snapshot()
+        detail=hub.details().get(kind)
+        connected=detail and detail["verified"]
         def save(values):
             if self.w.hub is not hub:
                 return False
@@ -784,8 +936,18 @@ class Workbench:
                     self.refresh()
                 except (OSError,RuntimeError):
                     self.notice("移除失败。")
-        if connected:
-            self.popup(self.labels[kind],[("切换账号…",configure),("重新连接",lambda:hub.reconnect(kind)),
-                                          None,("断开并移除…",remove)])
+        def reconnect():
+            try:
+                if self.w.hub is hub:
+                    hub.reconnect(kind)
+                    self.refresh()
+            except Exception:
+                self.notice("重新连接失败，请检查账号和网络。")
+        if detail:
+            menu=[("切换账号…" if connected else "重新配置…",configure),
+                  ("重试新账号" if connected and detail.get("rejected") else "重新连接",reconnect)]
+            if detail["reason"]:
+                menu.append(("连接详情…",lambda:self.notice(detail["reason"])))
+            self.popup(self.labels[kind],menu+[None,("断开并移除…",remove)])
         else:
             configure()

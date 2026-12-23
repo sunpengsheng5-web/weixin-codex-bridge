@@ -36,6 +36,110 @@ class ProjectTests(unittest.TestCase):
         rows = Catalog(self.chat.base).projects()
         self.assertEqual([(str(p), n) for p, n in rows], [(r"d:\OLD", 2), (r"D:\new", 1)])
 
+    def test_latest_thread_is_exact_and_skips_archives_and_subagents(self):
+        with closing(sqlite3.connect(self.chat.base / "state_5.sqlite")) as db:
+            db.execute("CREATE TABLE threads(id TEXT,cwd TEXT,updated_at INTEGER,source TEXT,archived INTEGER)")
+            for i, name in enumerate(("网站","网站","网站","网站","网站甲")):
+                db.execute("INSERT INTO threads VALUES(?,?,?,?,?)",
+                           (str(UUID(int=i)), str(self.chat.base/name), i,
+                            "subagent" if i==3 else "desktop", i==2))
+            db.commit()
+        catalog = Catalog(self.chat.base)
+        self.assertEqual(catalog.latest_for_project(self.chat.base/"网站")["id"],str(UUID(int=1)))
+        self.assertIsNone(catalog.latest_for_project(self.chat.base/"网"))
+
+    def test_explicit_resume_and_plain_switch(self):
+        target=self.chat.base/"网站"
+        target.mkdir()
+        self.rows.append((target,2))
+        self.chat.catalog.latest_for_project.return_value=dict(self.chat.row,cwd=str(target))
+        for message,task in (("回到网站项目，接着整理周报","接着整理周报"),
+                             ("接着上次的网站会话，检查构建","检查构建")):
+            self.command(message)
+            self.chat.catalog.latest_for_project.assert_called_with(target)
+            self.chat.agent.assert_called_with(target,self.tasks.update,thread_id=relay.THREAD)
+            self.tasks.current.ask.assert_called_once_with(task,images=None)
+        self.command("回到网站项目，检查构建")
+        self.chat.agent.assert_called_with(target,self.tasks.update,thread_id=None)
+        self.command("切到网站项目")
+        self.assertIsNone(self.tasks.thread_id)
+
+    def test_busy_missing_or_changed_target_never_falls_back(self):
+        target=self.chat.base/"网站"
+        target.mkdir()
+        self.rows.append((target,2))
+        meta=dict(self.chat.row,cwd=str(target))
+        for row,busy,fragment in ((meta,True,"仍在执行"),(None,False,"未归档"),
+                                  (self.chat.row,False,"已改变")):
+            self.chat.catalog.latest_for_project.return_value=row
+            self.chat.catalog.is_busy.return_value=busy
+            self.assertIn(fragment,self.command("接着上次的网站会话，检查构建"))
+            self.command("继续检查")
+        target.rmdir()
+        self.assertIn("不存在",self.command("回到网站项目，接着整理周报"))
+        self.assertEqual(self.tasks.root,self.chat.default)
+        self.chat.agent.assert_not_called()
+
+    def test_resume_ambiguity_and_private_number(self):
+        from test_shared_channels import Hub
+        self.tasks.bind_channels(Hub())
+        targets=[self.chat.base/name/"网站" for name in ("甲","乙")]
+        for target in targets:
+            target.mkdir(parents=True)
+            self.rows.append((target,2))
+        self.chat.catalog.latest_for_project.return_value=dict(self.chat.row,cwd=str(targets[1]))
+        self.assertIn("多个匹配",self.command("接着上次的网站会话，检查构建"))
+        self.tasks.channel_message("first","a","2")
+        self.chat.process_next()
+        self.chat.agent.assert_not_called()
+        self.command("2")
+        self.chat.agent.assert_called_once_with(targets[1],self.tasks.update,thread_id=relay.THREAD)
+        self.tasks.current.ask.assert_called_once_with("检查构建",images=None)
+
+    def test_expiry_and_restart_drop_pending_resume(self):
+        for name in ("网站甲","网站乙"):
+            target=self.chat.base/name
+            target.mkdir()
+            self.rows.append((target,1))
+        self.command("回到网站项目，接着整理周报")
+        with patch("project_picker.TTL",0):
+            self.assertIn("失效",self.command("2"))
+        self.command("回到网站项目，接着整理周报")
+        self.chat.receive("2")
+        self.tasks.close()
+        self.chat.launch()
+        self.chat.tasks.connection(True)
+        self.chat.process_next()
+        self.chat.catalog.latest_for_project.assert_not_called()
+        self.chat.agent.assert_not_called()
+
+    def test_session_menu_requires_delivery_and_expires(self):
+        with patch.object(self.chat.client,"send",side_effect=OSError):
+            self.chat.command("会话")
+        self.assertIn("请先",self.command("切换 1"))
+        self.chat.receive("会话")
+        self.chat.receive("切换 1")
+        self.chat.process_next()
+        self.chat.process_next()
+        self.assertIsNone(self.tasks.thread_id)
+        self.command("会话")
+        with patch("project_picker.TTL",0):
+            self.assertIn("请先",self.command("切换 1"))
+        self.assertIsNone(self.tasks.thread_id)
+        self.chat.agent.assert_not_called()
+
+    def test_normal_verbs_and_joined_project_task(self):
+        for text in ("去掉标点","去检查文件","进入下一步","请帮我去检查文件，核对大小"):
+            self.command(text)
+            self.tasks.current.ask.assert_called_with(text,images=None)
+        self.chat.catalog.projects.assert_not_called()
+        target=self.chat.base/"钉钉项目管理"
+        target.mkdir()
+        self.rows.append((target,3))
+        self.command("切到钉钉项目帮我整理周报")
+        self.chat.agent.assert_called_with(target,self.tasks.update,thread_id=None)
+        self.tasks.current.ask.assert_called_once_with("帮我整理周报",images=None)
+
     def test_tenth_uses_displayed_path_and_restarts_in_new_session(self):
         self.command("切换 " + relay.THREAD)
         old = self.tasks.current = Mock()

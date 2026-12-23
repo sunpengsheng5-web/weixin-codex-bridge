@@ -21,6 +21,7 @@ from project_picker import ProjectPicker, intent
 from codex_agent import Agent, _PROGRESS
 from schedule_jobs import Jobs
 from task_store import Journal, trigger
+from task_ledger import Ledger, NAMES, usage_fields
 
 PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
 SESSION_SWITCH = ("切换","切换会话","继续会话","/resume")
@@ -33,6 +34,7 @@ HELP = r"""直接发任务即可操作本机 Codex，例如「在当前目录创
 切换 3 / 历史 3 / 新对话
 项目
 说「切到网站项目」或「去网站项目，检查最近的修改」
+接续最近的会话可说「回到网站项目，接着整理周报」
 发「项目」后，直接回编号也可以切换
 目录 / 目录 D:\Projects
 切换目录 D:\Projects\demo
@@ -41,6 +43,7 @@ HELP = r"""直接发任务即可操作本机 Codex，例如「在当前目录创
 发文件 路径
 交付 任务描述（将本次新生成的文件发回微信）
 进度和管理
+任务记录 / 结果 3 / 今日用量
 状态 / 停止 / 清空队列 / 上次结果 / 补发结果
 定时 每天 09:00 任务内容
 定时 10分钟后 任务内容
@@ -50,6 +53,7 @@ HELP = r"""直接发任务即可操作本机 Codex，例如「在当前目录创
 
 CHANNEL_HELP = """本渠道与微信共用当前目录、会话和任务队列。
 发送文字即可执行任务。发「项目」「会话」选择目标，「新对话」开启新会话。
+任务记录 / 结果 3 / 今日用量
 状态 / 停止 / 清空队列 / 上次结果 / 补发结果
 附件、文件交付和定时任务请使用微信。"""
 CHANNEL_ONLY = "本渠道仅支持文字。附件、文件交付和定时任务请使用微信。"
@@ -142,11 +146,12 @@ class Tasks:
         self.sender.connect(account)
         self.media=Media(self.sender)
         self.catalog=Catalog()
-        self.menus={name:(ProjectPicker(),{},{}) for name in PROVIDERS}
+        self.menus={name:(ProjectPicker(),{}) for name in PROVIDERS}
         self.hub=None
         self.channel_lock=threading.Lock()
         self.channels_ready=threading.Event()
         self.retry_routes=set()
+        self.retry_numbers=set()
         self.lock=threading.RLock()
         self.delivery_lock=threading.Lock()
         self.retry=threading.Event()
@@ -179,7 +184,11 @@ class Tasks:
         self._deepseek_key=saved.get("deepseek_key","").strip()
         self.profiles=saved.get("profiles",{})
         self.journal=Journal(saved.get("tasks",[]))
+        self.ledger=Ledger(saved.get("ledger"))
         self._restore_profile(saved.get("provider","codex"),saved)
+        if not self.ledger.data["keep"] and self.journal.by_state("interrupted"):
+            self._clear_records()
+            self.store()
         self.default.mkdir(parents=True,exist_ok=True)
         for row in self.journal.by_state("waiting"):
             self.pending.put_nowait(self.request(row))
@@ -197,7 +206,7 @@ class Tasks:
         if provider not in PROVIDERS:
             raise RuntimeError("无法识别已保存的智能体。")
         self.provider=provider
-        self.projects,self.channel_projects,self.session_lists=self.menus[provider]
+        self.projects,self.channel_projects=self.menus[provider]
         self.root=Path(saved.get("root",self.default))
         self.thread_id=saved.get("thread")
         self.last_result=saved.get("last","")
@@ -261,6 +270,7 @@ class Tasks:
             if self.done.is_set():
                 return
             payload=json.dumps(dict(owner=self.owner_key,provider=self.provider,
+                                    ledger=self.ledger.data,
                                     profiles=self.profiles,deepseek_key=self._deepseek_key,
                                     tasks=list(self.journal.rows.values()),context=self.context,
                                     **self._profile()),ensure_ascii=False).encode()
@@ -444,7 +454,58 @@ class Tasks:
                         blocked=bool(self.blocked or self.reselect),active=active,
                         progress=self.progress if active else "空闲",
                         elapsed=int(time.monotonic()-self.started) if active else 0,
-                        calls=self.calls,queue=rows,**counts)
+                        calls=self.calls,budget=self.ledger.budget(),queue=rows,**counts)
+
+    def desktop_records(self):
+        with self.lock:
+            return [self.ledger.view(r) for r in self.ledger.records(self.journal)]
+
+    def desktop_preferences(self,limit,keep):
+        if type(limit) is not int or not 0<=limit<=99999 or type(keep) is not bool:
+            raise Notice("请输入 0 到 99999 之间的整数。")
+        with self.lock:
+            self.ledger.data.update(limit=limit,keep=keep)
+            if not keep:
+                self._clear_records()
+            self.store()
+        return "任务设置已保存"
+
+    def _clear_records(self):
+        self.ledger.completed.clear()
+        self.last_result=""
+        self.channel_results.clear()
+        for profile in self.profiles.values():
+            profile.update(last="",channel_results={})
+        for row in self.journal.by_state("interrupted"):
+            self.journal.finish(row,"cancelled")
+
+    def desktop_clear_records(self):
+        with self.lock:
+            self._clear_records()
+            self.store()
+        return "已清除本机任务记录"
+
+    def usage_report(self):
+        with self.lock:
+            budget=self.ledger.budget()
+        limit=budget["limit"]
+        total=f"{budget['used']} / {limit}" if limit else str(budget["used"])
+        detail="  ·  ".join(f"{name} {budget['counts'].get(k,0)}" for k,name in NAMES.items())
+        return f"今日模型任务  {total} 次\n{detail}\n按本机日期统计，每日零点重置。"
+
+    def desktop_resend(self,number):
+        with self.lock:
+            row=next((r for r in self.journal.by_state("outbox")
+                      if r.get("attempt",{}).get("number")==number),None)
+            if not row:
+                raise Notice("此任务没有待回传的结果。")
+            route=route_of(row["ctx"])
+            if route and (not self.hub or not self.hub.owns(route)):
+                raise Notice("原账号已移除，不能将结果发送到其他账号。")
+            self.retry_numbers.add(number)
+            self.retry.set()
+            self.wake.set()
+        return "已请求向原渠道补发结果"
 
     def desktop_stop(self):
         with self.lock:
@@ -493,7 +554,14 @@ class Tasks:
             self.wake.set()
             return "已添加定时任务" if command.startswith("定时 ") else "已取消定时任务"
 
-    def desktop_session(self, thread_id=None):
+    def desktop_resume_record(self,number):
+        with self.lock:
+            record=next((i for i in self.ledger.records(self.journal) if i["number"]==number),None)
+            if not record or record["provider"]!="codex" or not record.get("thread"):
+                raise Notice("这条任务没有可接续的 Codex 会话。")
+            return self.desktop_session(record["thread"],record["root"])
+
+    def desktop_session(self, thread_id=None, recorded_root=None):
         with self.lock:
             if self.stopped() or self.active or self.pending.unfinished_tasks:
                 raise Notice("还有任务在处理，请在队列空闲后切换。")
@@ -505,6 +573,8 @@ class Tasks:
                 if not meta or meta["id"]!=thread_id or not meta.get("cwd"):
                     raise Notice("找不到此会话或工作目录，请刷新列表。")
                 expected=Path(meta["cwd"])
+                if recorded_root and expected!=Path(recorded_root):
+                    raise Notice("会话的工作目录已改变，未切换项目。")
                 if self.catalog.is_busy(thread_id):
                     raise Notice("该会话仍在执行任务，请稍后再切换。")
             if not expected.is_absolute() or local_path(str(expected),self.default)!=expected:
@@ -531,6 +601,16 @@ class Tasks:
         else:
             self.activity("任务","其他渠道收到文字消息")
         cmd=text.strip()
+        if not items and cmd in ("用量","今日用量","今天用了多少次","/usage"):
+            self.reply(ctx,self.usage_report())
+            return
+        lookup=re.fullmatch(r"(?:结果|任务结果|查看结果)\s*[#＃]?([0-9]{1,12})",cmd)
+        if not items and (lookup or cmd in ("任务记录","最近任务","最近的任务","/tasks")):
+            with self.lock:
+                response=self.ledger.recent(self.journal,self.provider,route,
+                                            int(lookup[1]) if lookup else None)
+            self.reply(ctx,response)
+            return
         if route is not None and (items or re.match(
                 r"^(?:定时列表|取消定时|定时|发文件|回传|/sendfile|交付|/deliver)(?:\s|$)",cmd)):
             self.reply(ctx,CHANNEL_ONLY)
@@ -596,8 +676,14 @@ class Tasks:
             with self.lock:
                 self.retry.clear()
                 routes,self.retry_routes=self.retry_routes,set()
+                numbers,self.retry_numbers=self.retry_numbers,set()
+                selected=[r["key"] for r in self.journal.by_state("outbox")
+                          if r.get("attempt",{}).get("number") in numbers
+                          and route_of(r["ctx"]) not in routes]
             if routes:
                 self.flush_results(routes=routes)
+            for key in selected:
+                self.flush_results(key,refresh_context=True)
         with self.lock:
             if self.stopped() or not self.online.is_set() or not self.context:
                 return
@@ -716,18 +802,21 @@ class Tasks:
             text=self._safe_text(prefix+result)
             if len(text)>10500:
                 text=text[:10450]+"\n（消息过长，已截断。完整内容可在本机会话中查看。）"
-            if answer:
+            if answer and self.ledger.data["keep"]:
                 if job and self.provider!="codex":
                     self.profiles.setdefault("codex",{})["last"]=text
                 elif isinstance(ctx,dict):
                     self.channel_results[ctx["route"]]=text
                 else:
                     self.last_result=text
+            if "attempt" in row:
+                row["attempt"]["outcome"]=("ok" if answer else
+                    "stopped" if self.cancelled else "error")
             row.update(state="outbox",result=text,answer=answer,offset=0)
             self.store()
         self.flush_results(key)
 
-    def flush_results(self,key=None,routes=None):
+    def flush_results(self,key=None,routes=None,refresh_context=False):
         with self.delivery_lock:
             with self.lock:
                 rows=self.journal.by_state("outbox")
@@ -738,7 +827,7 @@ class Tasks:
                     return
                 if routes is not None and route_of(row["ctx"]) not in routes:
                     continue
-                ctx=row["ctx"] if key or isinstance(row["ctx"],dict) else self.context
+                ctx=row["ctx"] if (key and not refresh_context) or isinstance(row["ctx"],dict) else self.context
                 if not ctx:
                     self.emit("delivery")
                     continue
@@ -753,6 +842,7 @@ class Tasks:
                         self.store()
                 else:
                     with self.lock:
+                        self.ledger.finish(row)
                         self.journal.finish(row)
                         self.store()
                         if row.get("provider","codex")==self.provider:
@@ -829,12 +919,11 @@ class Tasks:
             self.reselect=False
             self.change(root,secrets.token_hex(6))
 
-    def session(self,selector,ctx=None):
-        last_list=self.session_lists.get(route_of(ctx),[])
+    def session(self,selector,ctx=None,receipt=None):
         if not selector:
             tid=self.thread_id
-        elif selector.isdecimal() and 0 < int(selector) <= len(last_list):
-            tid=last_list[int(selector)-1]["id"]
+        elif selector.isdecimal():
+            tid=self.picker(ctx).session_id(selector,receipt)
         else:
             tid=selector
         row=self.catalog.get(tid) if tid else None
@@ -842,7 +931,18 @@ class Tasks:
             raise Notice("请先发「会话」或「搜索 关键词」，再用列表中的编号，或指定完整会话 ID。")
         return row
 
-    def native(self,cmd,ctx,selection):
+    def resume_session(self,meta,selection,expected=None):
+        if not meta or not meta.get("cwd"):
+            raise Notice("没有可接续的未归档会话，任务未执行。请先选择项目或会话。")
+        root=local_path(meta["cwd"],self.root)
+        if root!=Path(meta["cwd"]) or (expected is not None and root!=expected):
+            raise Notice("会话目录已改变，任务未执行。请重新选择。")
+        if self.catalog.is_busy(meta["id"]):
+            raise Notice("该会话仍在执行任务，未切换。请等它结束后重试。")
+        self.change(root,selection,meta["id"])
+        return root
+
+    def native(self,cmd,ctx,selection,receipt):
         op,_,arg=cmd.partition(" ")
         arg=arg.strip()
         if self.provider!="codex":
@@ -858,7 +958,7 @@ class Tasks:
             if not 1<=page<=10000:
                 raise Notice("请输入有效页码。")
             last_list=self.catalog.list(query="" if arg.isdecimal() else arg,page=page)
-            self.session_lists[route_of(ctx)]=last_list
+            self.picker(ctx).remember_sessions(last_list,receipt)
             if not last_list:
                 raise Notice("没有匹配的本机会话。")
             lines=[f"本机会话 · 第 {page} 页"]
@@ -866,16 +966,15 @@ class Tasks:
                 title=" ".join(row["title"].split())[:55] or "未命名"
                 archived=" [归档]" if row.get("archived") else ""
                 lines.append(f"{i}. {title}{archived}\n    {Path(row['cwd']).name} · {row['updated']}")
-            raise Notice("\n".join(lines)+"\n发「切换 1」接续，「历史 1」预览，「会话 2」翻页。")
+            raise Notice("\n".join(lines)+"\n5 分钟内发「切换 1」接续，「历史 1」预览，「会话 2」翻页。")
         if op in ("历史","/history"):
-            row=self.session(arg,ctx)
+            row=self.session(arg,ctx,receipt)
             raise Notice(self.catalog.history(row["id"]) or "没有可展示的历史消息。")
         if op in ("切换","切换会话","继续会话","/resume"):
             if not arg:
                 raise Notice("请指定会话。")
-            row=self.session(arg,ctx)
-            root=local_path(row["cwd"],self.root)
-            self.change(root,selection,row["id"])
+            row=self.session(arg,ctx,receipt)
+            root=self.resume_session(row,selection)
             raise Notice(f"已选择 {row['title'][:70]}\n{root}\n下一条消息将接续此会话。")
         if op in ("切换目录","切换项目","/cd"):
             if not arg:
@@ -911,14 +1010,22 @@ class Tasks:
             if isinstance(action,str):
                 raise Notice(action)
             if action:
-                target,follow=action
+                target,follow,resume=action
                 root=local_path(str(target),self.root)
                 if root!=target:
                     raise Notice("项目路径已改变，请重新选择。")
-                self.change(root,row["id"])
+                if resume:
+                    if self.provider!="codex":
+                        raise Notice("请先切换到 Codex 再接续项目会话。任务未执行。")
+                    meta=self.catalog.latest_for_project(root)
+                    self.resume_session(meta,row["id"],root)
+                    message=f"已接续 {root} 的会话「{meta['title'][:70]}」"
+                else:
+                    self.change(root,row["id"])
+                    message=f"已切换到 {root}"
                 if not follow:
-                    raise Notice(f"已切换到 {root}。")
-                self.reply(ctx,f"已切换到 {root}，正在处理你的任务。")
+                    raise Notice(message+"。")
+                self.reply(ctx,message+"，正在处理你的任务。")
                 cmd=follow
             elif row.get("project"):
                 raise Notice(BLOCKED)
@@ -936,7 +1043,7 @@ class Tasks:
                 raise Notice(BLOCKED)
             if not items:
                 try:
-                    if self.native(cmd,ctx,row["id"]):
+                    if self.native(cmd,ctx,row["id"],receipt):
                         return None
                 except Notice as exc:
                     if self.blocked and op in SWITCH:
@@ -978,6 +1085,9 @@ class Tasks:
             self.incoming.clear()
             raise Notice("附件已失效，请重新发送附件和处理要求。")
         images=[p for p in attachments if p.suffix.lower() in (".jpg",".jpeg",".png",".webp")]
+        with self.lock:
+            self.check_budget(job)
+        task_title=self._safe_text(cmd)
         deliver=cmd.startswith("交付 ") or cmd.startswith("/deliver ")
         if deliver:
             cmd=cmd.split(" ",1)[1].strip()
@@ -998,11 +1108,18 @@ class Tasks:
                 return None
             if not self.online.is_set():
                 raise Notice("连接中断，未启动任务，请重新发送。")
+            route=route_of(ctx)
+            if route and (not self.hub or not self.hub.owns(route)):
+                self.activity("系统","原账号已移除，任务已取消")
+                return None
+            self.check_budget(job)
             row.update(state="running",root=str(root),thread=None if job else self.thread_id)
             self.store()
             if job:
-                if not self.jobs.start(job):
+                if job not in self.jobs.claims():
                     return None
+                if not self.jobs.start(job):
+                    raise Notice("已错过定时任务的执行时段，本次未执行。")
                 active=Agent(root,self.update)
             else:
                 if not self.current:
@@ -1019,6 +1136,11 @@ class Tasks:
                                                 provider=self.provider,
                                                 api_key=self._deepseek_key if self.provider=="deepseek" else "")
                 active=self.current
+            via="定时 · 微信" if job else "微信"
+            if route:
+                via=self.hub.label(route) if hasattr(self.hub,"label") else "其他渠道"
+            self.ledger.begin(row,"codex" if job else self.provider,via,route,task_title)
+            self.store()
             self.active_job=job
             self.active=active
             self.started=time.monotonic()
@@ -1038,6 +1160,9 @@ class Tasks:
                 self.incoming.clear()
         finally:
             with self.lock:
+                row["thread"]=active.thread_id
+                row["attempt"].update(duration=max(0,int(time.monotonic()-self.started)),
+                                      usage=usage_fields(getattr(active,"usage",None)))
                 if not job and active.thread_id:
                     self.thread_id=active.thread_id
                     for waiting in self.journal.by_state("waiting"):
@@ -1064,6 +1189,12 @@ class Tasks:
             except OSError:
                 result+="\n交付目录无法读取，请检查本机文件。"
         return result
+
+    def check_budget(self,job):
+        if self.ledger.budget()["exhausted"]:
+            if job:
+                self.jobs.start(job)
+            raise Notice("已达到今日模型任务上限，本次未执行。可在电脑上调整上限后重新发送。")
 
     def update(self,label):
         with self.lock:

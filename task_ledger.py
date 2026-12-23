@@ -1,0 +1,111 @@
+"""Small per-owner task history and daily start budget.
+
+The owner holds Tasks.lock. The ledger is saved atomically with the queue, under
+the same DPAPI encryption. Live rows remain solely in the task journal.
+"""
+from datetime import date
+import hashlib
+from pathlib import Path
+import time
+
+HISTORY_SIZE = 30
+NAMES = {"codex": "Codex", "claude": "Claude Code", "deepseek": "DeepSeek"}
+OUTCOME = {"ok":"已完成", "stopped":"已停止", "error":"失败", "interrupted":"已中断"}
+
+
+def today():
+    return date.today().isoformat()
+
+
+def scope(route):
+    # WeChat's rotating response context never becomes a history identifier.
+    return hashlib.sha256(route.encode()).hexdigest() if route else "weixin"
+
+
+def usage_fields(raw):
+    if not isinstance(raw, dict):
+        return {}
+    return {k: raw[k] for k in ("input_tokens", "output_tokens", "cached_input_tokens",
+                                "cache_read_input_tokens", "cache_creation_input_tokens")
+            if type(raw.get(k)) is int and raw[k] >= 0}
+
+
+class Ledger:
+    def __init__(self, data=None):
+        self.data = data or {}
+        self.completed = self.data.setdefault("completed", [])
+        self.data.setdefault("next", 1)
+        self.data.setdefault("limit", 0)
+        self.data.setdefault("keep", True)
+
+    def budget(self):
+        day = today()
+        if self.data.get("day") != day:
+            self.data.update(day=day, counts={})
+        counts = self.data["counts"].copy()
+        used = sum(counts.values())
+        limit = self.data["limit"]
+        return dict(day=day, counts=counts, used=used, limit=limit,
+                    exhausted=bool(limit and used >= limit), keep=self.data["keep"])
+
+    def begin(self, row, provider, source, route, title):
+        # The caller checks the cap while holding the same lock, then persists
+        # this reservation before starting a model. A crash cannot lose a count.
+        self.budget()
+        counts = self.data["counts"]
+        counts[provider] = counts.get(provider, 0) + 1
+        row["attempt"] = dict(number=self.data["next"], started=time.time(),
+                              source=source, provider=provider, scope=scope(route),
+                              title=" ".join(title.split())[:240] or "附件任务")
+        self.data["next"] += 1
+
+    def finish(self, row):
+        if self.data["keep"] and "attempt" in row:
+            self.completed.append(self.describe(row, sent=True))
+            self.completed.sort(key=lambda item: item["number"], reverse=True)
+            del self.completed[HISTORY_SIZE:]
+
+    @staticmethod
+    def describe(row, sent=False):
+        item = row["attempt"].copy()
+        item.update(root=row["root"], thread=row.get("thread"), result=row.get("result", ""))
+        if sent:
+            item.update(delivery="已回传", sent=time.time())
+        elif row["state"] == "running":
+            item.update(delivery="等待结果", outcome="running")
+        elif row["state"] == "outbox":
+            item["delivery"] = "待回传"
+        else:
+            item.update(delivery="未回传", outcome="interrupted")
+        return item
+
+    def records(self, journal):
+        live = [self.describe(r) for r in journal.rows.values() if "attempt" in r]
+        return sorted(live + self.completed, key=lambda r: r["number"], reverse=True)
+
+    @staticmethod
+    def view(item):
+        info = {k: v for k, v in item.items() if k != "scope"}
+        path = Path(item["root"])
+        state = item["outcome"]
+        info.update(project=path.name or path.drive, agent=NAMES[item["provider"]],
+                    when=time.strftime("%m-%d %H:%M", time.localtime(item["started"])),
+                    status=OUTCOME.get(state, "运行中"))
+        return info
+
+    def recent(self, journal, provider, route, number=None):
+        # The desktop owner can see all results. A remote chat can only recall
+        # its own results with the currently selected provider.
+        items = [self.view(r) for r in self.records(journal)
+                 if r["provider"] == provider and r["scope"] == scope(route)]
+        if number is not None:
+            item = next((i for i in items if i["number"] == number), None)
+            if not item:
+                return "当前会话渠道没有这条任务记录。"
+            return (f"#{number}  {item['agent']} · {item['project']} · {item['status']}\n"
+                    + (item["result"] or "暂无执行结果。"))
+        if not items:
+            return "暂无任务记录。"
+        lines = [f"#{r['number']}  {r['when']}  {r['status']} · {r['project']}\n"
+                 f"{r['title'][:44]}" for r in items[:5]]
+        return "\n".join(lines) + f"\n发「结果 {items[0]['number']}」查看原回复。"

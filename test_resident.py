@@ -14,6 +14,69 @@ import weixin
 
 
 class ResidentTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("WXCODEX_TRAY_INTEGRATION")=="1",
+                         "requires an interactive Windows session")
+    def test_record_search_recovery_channel_states_and_limit_dialog(self):
+        import desktop
+        root=tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        window=Mock(root=root,chat=Mock(),bound=True,count=3,last_poll=0,u=round)
+        chat=window.chat
+        chat.stopped.return_value=False
+        chat.desktop_snapshot.return_value=dict(root=r"D:\Demo\Studio",provider="codex",
+            budget=dict(counts=dict(codex=3),used=3,limit=3,keep=True,exhausted=True))
+        record=dict(number=17,source="钉钉",provider="codex",agent="Codex",when="12-23 14:29",
+            project="Studio",root=r"D:\Demo\Studio",thread="mock",title="检查构建",status="已完成",
+            delivery="已回传",outcome="ok",result="生成成功",usage=dict(input_tokens=130))
+        chat.desktop_records.return_value=[record]
+        window.hub.details.return_value=dict(
+            dingtalk=dict(state="online",verified=True,reason=""),
+            feishu=dict(state="error",verified=False,rejected=True,reason="验证失败"),
+            discord=dict(state="connecting",verified=False,validating=True,reason=""),
+            telegram=dict(state="online",verified=True,rejected=True,reason="已保留原账号"))
+        ui=desktop.Workbench(window)
+        self.assertEqual(ui.labels["feishu"].cget("text"),"验证失败")
+        self.assertEqual(ui.labels["discord"].cget("text"),"验证中")
+        self.assertEqual(ui.labels["telegram"].cget("text"),"换号失败")
+        self.assertIn("3 / 6",ui.status.cget("text"))
+        self.assertEqual(ui.metrics[1].cget("text"),"3/3")
+        ui.show_tab(4)
+        ui.search.set("不匹配")
+        self.assertFalse(ui.rows)
+        ui.search.set("成功")
+        self.assertEqual(ui.table.get_children(),("17",))
+        ui.table.selection_set("17")
+
+        def controls(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from controls(child)
+
+        def click(title):
+            top=root.grab_current()
+            next(b for b in controls(top) if isinstance(b,desktop.Button) and b.text==title).invoke()
+            self.assertFalse(top.winfo_exists())
+
+        ui.row_action()
+        click("接续会话")
+        chat.desktop_resume_record.assert_called_once_with(17)
+        record.update(delivery="待回传")
+        ui.refresh()
+        ui.row_action()
+        with patch.object(ui,"confirm",return_value=True):
+            click("补发结果")
+        chat.desktop_resend.assert_called_once_with(17)
+        ui.usage()
+        entry=next(b for b in controls(root.grab_current()) if isinstance(b,tk.Entry))
+        entry.delete(0,"end")
+        entry.insert(0,"8")
+        click("保存")
+        chat.desktop_preferences.assert_called_once_with(8,True)
+        with patch.object(ui,"confirm",return_value=True):
+            ui.clear_history()
+        chat.desktop_clear_records.assert_called_once()
+
     def test_restart_budget_and_normal_exit(self):
         normal=Mock(return_value=0)
         self.assertTrue(resident.supervise(normal))

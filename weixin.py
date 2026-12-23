@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog
 
 extras=Path(__file__).resolve().parent/"channel_libs"
-if extras.is_dir() and sys.prefix==sys.base_prefix:
+if extras.is_dir() and sys.prefix==sys.base_prefix and not getattr(sys,"frozen",False):
     sys.path.insert(1,str(extras))
 
 from bridge import HOME, STATUS, ACCOUNT, Relay, atomic, save, load, valid
@@ -24,7 +24,7 @@ from ilink import ILink, Expired, QRExpired
 from tray import Tray
 from resident import autostart_enabled, toggle_autostart
 
-if sys.prefix == sys.base_prefix:
+if sys.prefix == sys.base_prefix and not getattr(sys,"frozen",False):
     sys.path.append(str(HOME / "libs"))
 import qrcode
 from desktop import Workbench

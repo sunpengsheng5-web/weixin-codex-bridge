@@ -25,6 +25,7 @@ class _Bot:
             raise ValueError("invalid_config")
         self._lock = threading.Lock()
         self._seen = {}
+        self._stop = threading.Event()
         self._since = int(time.time() * 1000)
 
     def _accept(self, event, receive):
@@ -39,20 +40,20 @@ class _Bot:
                 or not max(self._since, now - 120_000) <= stamp <= now + 30_000):
             return
         self._seen = {k: v for k, v in self._seen.items() if v >= now - 120_000}
-        if mid not in self._seen:
-            receive(sender, mid, text.strip())
+        if mid not in self._seen and receive(sender, mid, text.strip()) is not False:
             self._seen[mid] = stamp
 
     def send(self, text):
         with self._lock:
             try:
-                if isinstance(text, str) and text.strip() and self._send(text):
+                if not self._stop.is_set() and isinstance(text, str) and text.strip() and self._send(text):
                     return
             except Exception:
                 pass
             raise RuntimeError("send_failed")
 
     def run(self, stop, receive, status):
+        self._stop = stop
         self._since = int(time.time() * 1000)
         try:
             while not stop.is_set():
@@ -81,7 +82,7 @@ class _Bot:
         if urlsplit(url).scheme != "wss":
             raise RuntimeError("invalid_endpoint")
         async with websockets.connect(url, open_timeout=8, close_timeout=2,
-                                      logger=logging.Logger("bridge.ws", 60)) as ws:
+                                      proxy=None, logger=logging.Logger("bridge.ws", 60)) as ws:
             handle = bind(ws)
             status("online")
             while not stop.is_set():
@@ -107,7 +108,10 @@ class DingTalk(_Bot):
 
         class Handler(sdk.CallbackHandler):
             async def process(self, message):
-                deliver(message.data)
+                try:
+                    deliver(message.data)
+                except Exception:
+                    return 500, "retry"
                 return sdk.AckMessage.STATUS_OK, "OK"
 
         client = sdk.DingTalkStreamClient(sdk.Credential(self._app, self._secret),
@@ -115,7 +119,7 @@ class DingTalk(_Bot):
         topic = sdk.ChatbotMessage.TOPIC
         client.register_callback_handler(topic, Handler())
         client.pre_start()
-        data = _post(client.OPEN_CONNECTION_API, {
+        data = _post(self._base + "/gateway/connections/open", {
             "clientId": self._app, "clientSecret": self._secret,
             "subscriptions": [{"type": "CALLBACK", "topic": topic}],
             "ua": "weixin-codex-bridge/1.0",
@@ -134,6 +138,8 @@ class DingTalk(_Bot):
     def _send(self, text):
         token = _post(self._base + "/oauth2/accessToken", {
             "appKey": self._app, "appSecret": self._secret})["accessToken"]
+        if self._stop.is_set():
+            return False
         result = _post(self._base + "/robot/oToMessages/batchSend", {
             "robotCode": self._app, "userIds": [self._owner], "msgKey": "sampleText",
             "msgParam": json.dumps({"content": text}, ensure_ascii=False),
@@ -183,6 +189,8 @@ class Feishu(_Bot):
     def _send(self, text):
         token = _post(self._base + "/open-apis/auth/v3/tenant_access_token/internal", {
             "app_id": self._app, "app_secret": self._secret})["tenant_access_token"]
+        if self._stop.is_set():
+            return False
         result = _post(self._base + "/open-apis/im/v1/messages?receive_id_type=open_id", {
             "receive_id": self._owner, "msg_type": "text",
             "content": json.dumps({"text": text}, ensure_ascii=False),

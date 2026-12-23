@@ -26,6 +26,10 @@ class Transports(unittest.TestCase):
         self.assertEqual(self.status, ["connecting", "online", "offline"])
         self.assertEqual(self.events, [(adapter.owner, "101", "你好")])
 
+        with self.assertRaises(RuntimeError):
+            adapter.send("stale")
+        self.stop.clear()
+
     def got(self, *args):
         self.events.append(args)
 
@@ -41,6 +45,8 @@ class Transports(unittest.TestCase):
         def poll(method, **kwargs):
             if method == "getWebhookInfo":
                 return {}
+            if method == "getChat":
+                return dict(id=42, type="private")
             if kwargs["offset"]:
                 self.stop.set()
                 return []
@@ -107,3 +113,27 @@ class Transports(unittest.TestCase):
             c.Slack(dict(owner_id="U42,U7", token="xoxb-a", app_token="xapp-b"))
         with self.assertRaises(ValueError):
             c.Telegram(dict(owner_id="-42", token="a"))
+
+    def test_backpressure_does_not_advance_telegram_cursor_or_deduplicate(self):
+        bot=c.Telegram(self.cfg)
+        bot.since=100
+        message={"from":{"id":42},"chat":{"type":"private","id":42},
+                 "message_id":101,"date":101,"text":"hello"}
+        updates=[dict(update_id=55,message=message)]
+        with patch.object(bot,"_call",side_effect=[{},message["chat"],updates]):
+            with self.assertRaises(RuntimeError):
+                bot._listen(self.stop,Mock(side_effect=RuntimeError),Mock())
+        self.assertEqual(bot.offset,0)
+        self.assertFalse(bot.seen)
+        bot._deliver(self.got,42,101,"hello",101)
+        self.assertEqual(self.events,[("42","101","hello")])
+
+    def test_telegram_validation_needs_private_owner_and_successful_poll(self):
+        for responses in ([{},dict(type="private",id=23)],
+                          [{},dict(type="private",id=42),RuntimeError()]):
+            bot=c.Telegram(self.cfg)
+            online=Mock()
+            with patch.object(bot,"_call",side_effect=responses):
+                with self.assertRaises(RuntimeError):
+                    bot._listen(self.stop,self.got,online)
+            online.assert_not_called()

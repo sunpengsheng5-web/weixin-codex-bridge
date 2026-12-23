@@ -2,7 +2,7 @@
 
 每个入口只允许一名用户。能以这个身份发送消息的人可以操作本机 Codex，请先核实本人 ID，限制应用可见范围。仅在本机配置界面填写密钥，不要粘贴到聊天或日志中。应用使用出站 HTTPS 和 WSS，无需开放本机公网端口。
 
-如需手动安装，在项目目录执行以下命令。
+便携版已含渠道组件。从源码手动安装时，在项目目录执行以下命令。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-cn.txt

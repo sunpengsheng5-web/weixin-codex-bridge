@@ -167,6 +167,11 @@ class Catalog:
             counts[path] = counts.get(path, 0) + 1
         return list(counts.items())
 
+    def latest_for_project(self, root):
+        """The newest non-archived user thread in this exact directory."""
+        return next((meta for _, meta, _ in self._records()
+                     if not meta["archived"] and Path(meta["cwd"]) == root), None)
+
     def _one(self, thread_id):
         if isinstance(thread_id, str) and _ID.fullmatch(thread_id):
             rows = self._records(thread_id.lower())

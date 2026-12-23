@@ -88,6 +88,7 @@ class OtherAgent(Agent):
         return command, env
 
     def ask(self, text, images=None):
+        self.usage=None
         if images:
             raise RuntimeError("Claude 和 DeepSeek 入口仅支持文字任务，暂不接收图片。")
         if not isinstance(text, str) or not text.strip():
@@ -143,6 +144,7 @@ class OtherAgent(Agent):
                     or not result["result"].strip()):
                 raise RuntimeError
             current = str(uuid.UUID(result["session_id"]))
+            self.usage=result.get("usage")
             with self._lock:
                 if self._stopped or (self.thread_id and current != self.thread_id):
                     raise RuntimeError

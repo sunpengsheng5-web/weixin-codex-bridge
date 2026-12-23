@@ -1,6 +1,6 @@
 # Telegram、Discord、Slack 私信
 
-在项目根目录用 PowerShell 执行 `.\.venv\Scripts\python.exe -m pip install -r requirements-intl.txt`。只需主动连出 HTTPS 或 WSS，无需开放入站端口。为每个平台单独创建机器人。仅在本机配置中填写令牌，避免发到聊天或保存进仓库。配置的成员可操作本机项目，请核对本人 ID。
+便携版已含渠道组件。从源码手动安装时，在项目根目录用 PowerShell 执行 `.\.venv\Scripts\python.exe -m pip install -r requirements-intl.txt`。只需主动连出 HTTPS 或 WSS，无需开放入站端口。为每个平台单独创建机器人。仅在本机配置中填写令牌，避免发到聊天或保存进仓库。配置的成员可操作本机项目，请核对本人 ID。
 
 ## Telegram
 

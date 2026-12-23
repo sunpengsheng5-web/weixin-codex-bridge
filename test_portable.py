@@ -1,0 +1,55 @@
+"""Portable entry checks without creating real windows, shortcuts or mutexes."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import frozen_entry
+import resident
+
+
+class PortableTests(unittest.TestCase):
+    def test_self_test_cannot_launch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / "report.json"
+            with patch.object(sys, "argv", ["test", "--self-test", str(report)]), \
+                    patch.object(resident, "launch") as launch, \
+                    patch.object(frozen_entry, "_check", side_effect=ValueError("offline")):
+                self.assertEqual(frozen_entry.main(), 1)
+                self.assertFalse(json.loads(report.read_text("utf-8"))["ok"])
+                launch.assert_not_called()
+
+    def test_worker_command_and_dispatch(self):
+        fake = Mock()
+        with patch.object(resident, "FROZEN", True), patch.dict(sys.modules, weixin=fake), \
+                patch.object(resident, "launch") as launch:
+            self.assertEqual(resident.worker_command(), [sys.executable, "--worker"])
+            with patch.object(sys, "argv", resident.worker_command()):
+                self.assertEqual(frozen_entry.main(), 0)
+                fake.main.assert_called_once()
+                launch.assert_not_called()
+            with patch.object(sys, "argv", [sys.executable, "--unexpected"]):
+                self.assertEqual(frozen_entry.main(), 2)
+                launch.assert_not_called()
+
+    def test_portable_shortcut_opt_in(self):
+        with tempfile.TemporaryDirectory() as temp:
+            shortcut, target = Path(temp) / "app.lnk", Path(temp) / "startup.lnk"
+            def create(*args, **kw):
+                self.assertEqual(kw["env"]["WQ_APP"], sys.executable)
+                self.assertEqual(kw["env"]["WQ_LINK"], str(shortcut))
+                shortcut.write_bytes(b"portable")
+            with patch.object(resident, "FROZEN", True), patch.object(resident, "LINK", shortcut), \
+                    patch.object(resident, "startup_link", return_value=target), \
+                    patch.object(resident.subprocess, "run", side_effect=create) as run:
+                self.assertFalse(resident.autostart_enabled())
+                run.assert_not_called()
+                self.assertTrue(resident.toggle_autostart())
+                self.assertFalse(resident.toggle_autostart())
+                self.assertFalse(target.exists())
+                target.write_bytes(b"other")
+                with self.assertRaises(FileExistsError):
+                    resident.toggle_autostart()
+                self.assertEqual(target.read_bytes(), b"other")

@@ -14,8 +14,13 @@ _STALE = "编号已失效。发「项目列表」重新选，或直接说要去�
 _PREFIX = re.compile(
     r"^(?:麻烦|请)?(?:你)?(?:帮我|给我|带我|我要|我想|我们)?(?:直接|现在|正式)?"
     r"(?:(?:把|将)?(?:当前)?(?:微信端|微信)?(?:的)?(?:工作目录|工作区|项目|目录))?"
-    r"(?:切换至|切换到|切回到?|切到|换到|转到|切至|进入|切换项目|切换目录|切换|进|去)"
+    r"(?:切换至|切换到|切回到?|回到|切到|换到|转到|切至|进入|切换项目|切换目录|切换|进|去)"
     r"(?:一下)?(?:到|至)?\s*")
+_RESUME = re.compile(
+    r"^(?:请)?(?:帮我)?(?:接着|继续|接续|恢复|回到|打开)(?:上次|最近一次|最近|之前)?的?"
+    r"(.+?)的?(?:会话|对话)(.*)$")
+_JOINED = re.compile(r"^(.+?(?:项目|目录|文件夹))\s*((?:帮我|给我|接着|继续|请你|检查|整理|查看|生成|修复).+)$")
+_CONTINUE = re.compile(r"^(?:请)?(?:帮我)?(?:接着|继续|接续|恢复上次)")
 _NUMBER = re.compile(r"(?:第\s*)?([0-9]{1,6}|[一二三四五六七八九十])\s*(?:号|个)?(?:项目|目录)?")
 _CONTROL = re.compile(r"(?:切换|切换会话|继续会话|/resume)\s+(?:[0-9]+|[0-9a-fA-F-]{32,36})")
 
@@ -34,20 +39,31 @@ def intent(cmd, in_menu=False):
         return None
     primary, follow = (re.split(r"[，,。；;\n]",cmd,maxsplit=1)+[""])[:2]
     primary=primary.strip().rstrip("！!")
+    resume = _RESUME.fullmatch(primary)
+    if resume:
+        name=resume[1].strip()
+        if name in ("","的","上次","之前","当前","刚才","最近","这个","本次"):
+            return None
+        return name, "，".join(filter(None,(resume[2].strip(),follow.strip()))), True
     verb=_PREFIX.match(primary)
     if not verb and not (in_menu and _NUMBER.fullmatch(primary)):
         return None
     target=primary[verb.end():].strip() if verb else primary
     if not target or target.startswith(("会话 ","对话 ")) or target=="目录":
         return None
-    if verb and verb[0].endswith(("去","进")) and target.startswith((
-            "看看","看","找","查","搜","做","写","帮","分析","整理","访问",
-            "行","度","程","化","掉","除","重","年","步","一步","入")):
+    if verb and verb[0].strip().endswith(("去","进","进入")) and target.startswith((
+            "看","找","查","检查","搜","做","写","帮","分析","整理","访问","处理","修改",
+            "行","度","程","化","掉","除","重","年","步","一步","入","下一步","下一阶段","下一个阶段")):
         return None
+    joined=_JOINED.fullmatch(target)
+    if joined:
+        target=joined[1]
+        follow="，".join(filter(None,(joined[2],follow.strip())))
     target=re.sub(r"(?:里面|里)?(?:吧|一下|就行)?$","",target).strip(" \"“”「」‘’")
     if not target:
         return None
-    return target,follow.strip()
+    follow=follow.strip()
+    return target,follow,bool(_CONTINUE.match(follow))
 
 
 def matches(projects, name):
@@ -73,26 +89,44 @@ class ProjectPicker:
     def __init__(self):
         self.sequence = count(secrets.randbits(64))
         self.menu = None
+        self.sessions = None
 
     def received(self):
-        # Count immediate controls too. A queued reply can predate actual delivery.
+        # Snapshot both delivered menu IDs at arrival, before the queue can reorder replies.
         menu=self.menu
-        return next(self.sequence), menu[0] if menu and menu[1] is not None else None
+        sessions=self.sessions
+        return (next(self.sequence), menu[0] if menu and menu[1] is not None else None,
+                sessions[0] if sessions and sessions[1] is not None else None)
+
+    def remember_sessions(self, rows, receipt):
+        self.sessions=(receipt[0],None,[r["id"] for r in rows]) if rows else None
+
+    def session_id(self, selector, receipt):
+        if not self.sessions or not receipt or len(receipt)<3:
+            return None
+        serial,sent,ids=self.sessions
+        if receipt[2]!=serial or sent is None or time.monotonic()-sent>=TTL:
+            return None
+        index=int(selector) if len(selector)<=6 else 0
+        return ids[index-1] if 1<=index<=len(ids) else None
 
     def delivered(self, receipt):
         menu=self.menu
         if menu and receipt and menu[0]==receipt[0] and menu[1] is None:
             self.menu=(menu[0],time.monotonic(),*menu[2:])
+        if self.sessions and receipt and self.sessions[0]==receipt[0] and self.sessions[1] is None:
+            self.sessions=(receipt[0],time.monotonic(),self.sessions[2])
 
     def handle(self, cmd, receipt, catalog, root):
         previous, self.menu = self.menu, None
-        number, seen = receipt
+        number, seen = receipt[:2]
         listing = _LIST.fullmatch(cmd)
         choice = intent(cmd, previous is not None or seen is not None)
         chosen = _NUMBER.fullmatch(choice[0]) if choice else None
         projects = None
         heading = ""
         follow = ""
+        resume = False
         paging = cmd in ("上一页", "下一页")
         if listing:
             raw = listing[1] or "1"
@@ -100,7 +134,7 @@ class ProjectPicker:
         elif chosen or (previous and (cmd.isdecimal() or paging)):
             if not previous:
                 return _STALE
-            serial, sent, page, paths, projects, follow = previous
+            serial, sent, page, paths, projects, follow, resume = previous
             if (sent is None or number != serial + 1 or seen != serial
                     or time.monotonic() - sent >= TTL):
                 return _STALE
@@ -111,13 +145,13 @@ class ProjectPicker:
                 target = paths.get(int(raw)) if len(raw) <= 6 else None
                 if target is None:
                     return "编号不在刚显示的这一页，请重新发「项目列表」。"
-                return target,(choice[1] if choice else "") or follow
+                return target,(choice[1] if choice else "") or follow,resume or bool(choice and choice[2])
             page += 1 if cmd == "下一页" else -1
         elif choice:
-            name, follow = choice
+            name, follow, resume = choice
             projects = matches(catalog.projects(),name)
             if len(projects)==1:
-                return projects[0][0],follow
+                return projects[0][0],follow,resume
             if not projects:
                 return "没找到对应的项目，任务已暂停。发「项目」看看有哪些可选项。"
             page = 1
@@ -126,7 +160,8 @@ class ProjectPicker:
             return False
 
         # Failed delivery must never authorize a number or pass it to Codex.
-        self.menu = (number, None, page, {}, [], "")
+        self.sessions = None
+        self.menu = (number, None, page, {}, [], "", False)
         if projects is None:
             projects = catalog.projects()
         pages = (len(projects) + PAGE_SIZE - 1) // PAGE_SIZE
@@ -144,5 +179,5 @@ class ProjectPicker:
         lines.append(f"5 分钟内回复编号即可切换。也可以直接说「切到{projects[start][0].name}」。")
         if pages > 1:
             lines.append("发「下一页」「上一页」翻页，或发「项目列表 2」指定页码。")
-        self.menu = (number, None, page, paths, projects, follow)
+        self.menu = (number, None, page, paths, projects, follow, resume)
         return "\n".join(lines)

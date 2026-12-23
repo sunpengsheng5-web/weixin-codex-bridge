@@ -3,12 +3,22 @@ from collections import deque
 from contextlib import closing
 from datetime import datetime
 import json
+import logging
 import random
 import re
 import threading
 import time
 
 import requests
+
+
+class _HideBotURL(logging.Filter):
+    def filter(self, record):
+        # Telegram credentials are embedded in the HTTP path, including on errors.
+        return "api.telegram.org" not in record.getMessage() and "/bot" not in record.getMessage()
+
+
+logging.getLogger("urllib3.connectionpool").addFilter(_HideBotURL())
 
 
 def _api(url, data, auth=None, timeout=15):
@@ -22,7 +32,12 @@ def _api(url, data, auth=None, timeout=15):
 
 def _socket(url):
     import websocket
+    if websocket.isEnabledForTrace():
+        raise RuntimeError('Unsafe socket logging')
     ws = websocket.create_connection(url, timeout=10, redirect_limit=0)
+    if ws.getstatus() != 101:
+        ws.close()
+        raise ConnectionError
     ws.settimeout(1)
     return ws
 
@@ -64,8 +79,10 @@ class _Channel:
         self.lock = threading.Lock()
         self.seen = deque(maxlen=2048)
         self.dm = None
+        self.stop = threading.Event()
 
     def run(self, stop, receive, status):
+        self.stop = stop
         self.since = time.time()
         delay = 2
 
@@ -89,11 +106,15 @@ class _Channel:
 
     def _deliver(self, receive, sender, mid, text, timestamp):
         if (str(sender) != self.owner or not mid or not isinstance(text, str)
-                or not text.strip() or not self.since <= timestamp <= time.time() + 60
+                or not text.strip() or not max(int(self.since), time.time() - 120) <= timestamp <= time.time() + 30
                 or str(mid) in self.seen):
             return
-        self.seen.append(str(mid))
-        receive(self.owner, str(mid), text)
+        if receive(self.owner, str(mid), text) is not False:
+            self.seen.append(str(mid))
+
+    def _check_active(self):
+        if self.stop.is_set():
+            raise RuntimeError
 
     def send(self, text):
         try:
@@ -103,6 +124,7 @@ class _Channel:
                 for index, part in enumerate(_chunks(text, self.limit)):
                     if index:
                         time.sleep(1.1)
+                    self._check_active()
                     if part.strip():
                         self._send(part)
         except Exception:
@@ -122,14 +144,19 @@ class Telegram(_Channel):
     def _listen(self, stop, receive, online):
         if self._call("getWebhookInfo").get("url"):
             raise RuntimeError
-        online()
+        owner = self._call("getChat", chat_id=int(self.owner))
+        if owner.get("type") != "private" or str(owner.get("id")) != self.owner:
+            raise RuntimeError
+        ready = False
         while not stop.is_set():
-            updates = self._call("getUpdates", offset=self.offset, timeout=20,
+            updates = self._call("getUpdates", offset=self.offset, timeout=20 if ready else 0,
                                  allowed_updates=["message"])
+            if not ready:
+                ready = True
+                online()
             for update in updates:
                 if stop.is_set():
                     return
-                self.offset = update["update_id"] + 1
                 msg = update.get("message", {})
                 chat, user = msg.get("chat", {}), msg.get("from", {})
                 if (chat.get("type") == "private" and str(chat.get("id")) == self.owner
@@ -139,6 +166,7 @@ class Telegram(_Channel):
                                                         "animation", "voice", "sticker", "video_note"))):
                     self._deliver(receive, user.get("id"), msg.get("message_id"),
                                   msg.get("text"), msg.get("date", 0))
+                self.offset = update["update_id"] + 1
 
     def _send(self, text):
         self._call("sendMessage", chat_id=int(self.owner), text=text,
@@ -165,12 +193,16 @@ class Discord(_Channel):
                    allowed_mentions={"parse": []}, flags=4)
 
     def _listen(self, stop, receive, online):
+        with self.lock:
+            self._channel()
         with closing(_socket("wss://gateway.discord.gg/?v=10&encoding=json")) as ws:
             seq = interval = None
-            due = time.monotonic() + 15
+            ready_by = due = time.monotonic() + 15
             waiting = ready = False
             for frame in _frames(ws, stop):
                 now = time.monotonic()
+                if not ready and now > ready_by:
+                    raise ConnectionError
                 op = (frame or {}).get("op")
                 data = (frame or {}).get("d")
                 if op == 10:
@@ -187,8 +219,6 @@ class Discord(_Channel):
                 elif op == 0:
                     seq = frame["s"]
                     if frame["t"] == "READY":
-                        with self.lock:
-                            self._channel()
                         ready = True
                         online()
                     elif ready and frame["t"] == "MESSAGE_CREATE":
@@ -246,10 +276,10 @@ class Slack(_Channel):
             raise RuntimeError
         with closing(_socket(url)) as ws:
             ready = False
-            last = ping = time.monotonic()
+            started = last = ping = time.monotonic()
             for frame in _frames(ws, stop):
                 now = time.monotonic()
-                if now - last > 60:
+                if now - last > 60 or (not ready and now - started > 15):
                     raise ConnectionError
                 if now - ping > 25:
                     ws.ping()
@@ -264,9 +294,9 @@ class Slack(_Channel):
                     ready = True
                     online()
                 if frame.get("envelope_id"):
-                    ws.send(json.dumps({"envelope_id": frame["envelope_id"]}))
                     if ready and kind == "events_api":
                         self._message(frame["payload"].get("event", {}), receive)
+                    ws.send(json.dumps({"envelope_id": frame["envelope_id"]}))
 
     def _message(self, msg, receive):
         if (msg.get("type") != "message" or msg.get("channel_type") != "im"

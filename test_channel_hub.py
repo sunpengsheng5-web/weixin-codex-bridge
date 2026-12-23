@@ -16,6 +16,7 @@ class LocalAdapter:
 
     def run(self,stop,receive,status):
         self.receive=receive
+        self.status=status
         status("online")
         self.ready.set()
         stop.wait(10)
@@ -43,11 +44,19 @@ class HubTests(TestCase):
     def adapter(self,hub):
         # Wait for the background adapter to install its callbacks.
         for _ in range(100):
-            adapter=hub.live["telegram"][1]
+            with hub.lock:
+                adapter=None if hub.pending else hub.live.get("telegram",(None,None))[1]
             if adapter and adapter.ready.wait(.02):
                 return adapter
             threading.Event().wait(.01)
         self.fail("Adapter was not started")
+
+    def wait_for(self,condition):
+        for _ in range(200):
+            if condition():
+                return
+            threading.Event().wait(.01)
+        self.fail("Timed out")
 
     def test_replacement_invalidates_old_callbacks_and_outbox(self):
         hub=self.hub
@@ -57,6 +66,7 @@ class HubTests(TestCase):
         self.assertEqual(hub.snapshot(),{"telegram":"online"})
         self.assertFalse(bot.receive("other","1","ignored"))
         self.assertTrue(bot.receive("owner1","1","hello"))
+        self.wait_for(lambda:self.chat.channel_message.called)
         route=self.chat.channel_message.call_args.args[0]
         hub.send(route,"sent")
         self.assertEqual(bot.sent,["sent"])
@@ -72,6 +82,7 @@ class HubTests(TestCase):
         self.hub.configure("telegram",dict(owner_id="me",token="TOKEN"))
         old=self.adapter(self.hub)
         old.receive("me","11","accepted")
+        self.wait_for(lambda:self.chat.channel_message.called)
         route=self.chat.channel_message.call_args.args[0]
         self.hub.close()
         restored=self.load()
@@ -90,3 +101,88 @@ class HubTests(TestCase):
         with self.assertRaises(RuntimeError):
             broken.configure("telegram",dict(owner_id="me",token="example"))
         self.assertEqual(broken.path.read_bytes(),b"broken")
+
+    def test_failed_switch_preserves_current_account_and_allows_retry(self):
+        hub=self.hub
+        hub.configure("telegram",dict(owner_id="one",token="old"))
+        old=self.adapter(hub)
+        route=hub.profiles["telegram"]["route"]
+        saved=hub.path.read_bytes()
+        entered,release=threading.Event(),threading.Event()
+        candidate=LocalAdapter({})
+        def reject(stop,receive,status):
+            candidate.receive=receive
+            entered.set()
+            release.wait(2)
+            status("error")
+            status("online")
+        candidate.run=reject
+        hub.factory=lambda k:lambda config:candidate
+        hub.configure("telegram",dict(owner_id="two",token="new"))
+        self.assertTrue(entered.wait(2))
+        self.assertFalse(candidate.receive("two","1","ignored"))
+        self.assertTrue(hub.details()["telegram"]["verified"])
+        self.assertEqual(hub.label(route),"Telegram")
+        release.set()
+        self.wait_for(lambda:"telegram" in hub.failed)
+        self.assertEqual(saved,hub.path.read_bytes())
+        self.assertIn("已保留",hub.details()["telegram"]["reason"])
+        hub.send(route,"ok")
+        self.assertEqual(old.sent,["ok"])
+        self.assertTrue(old.receive("one","2","still working"))
+        hub.factory=self.factory
+        hub.reconnect("telegram")
+        self.assertIsNot(old,self.adapter(hub))
+        self.assertEqual(hub.label(route),"其他渠道")
+        self.assertEqual(hub.details()["telegram"]["reason"],"")
+
+    def test_unverified_profile_not_saved_or_authorized(self):
+        hub=self.hub
+        class Bad(LocalAdapter):
+            def run(self,stop,receive,status):
+                self.accepted=receive("one","id","ignored")
+                status("error")
+        bad=Bad({})
+        hub.factory=lambda kind:lambda config:bad
+        hub.configure("telegram",dict(owner_id="one",token="new"))
+        self.wait_for(lambda:"telegram" in hub.failed)
+        self.assertFalse(bad.accepted)
+        self.assertFalse(hub.path.exists())
+        self.assertFalse(hub.details()["telegram"]["verified"])
+        self.assertEqual(hub.snapshot()["telegram"],"error")
+        hub.remove("telegram")
+        self.assertFalse(hub.details())
+
+    def test_disconnect_excludes_callbacks_and_send_until_online(self):
+        hub=self.hub
+        hub.configure("telegram",dict(owner_id="one",token="old"))
+        bot=self.adapter(hub)
+        route=hub.profiles["telegram"]["route"]
+        bot.status("error")
+        self.assertFalse(bot.receive("one","id","offline"))
+        with self.assertRaises(RuntimeError):
+            hub.send(route,"offline")
+        bot.status("online")
+        self.assertTrue(bot.receive("one","id","retry"))
+        self.wait_for(lambda:self.chat.channel_message.called)
+        hub.remove("telegram")
+        bot.status("online")
+        self.assertFalse(bot.receive("one","id","removed"))
+        self.assertEqual(hub.details(),{})
+
+    def test_no_dispatch_after_remove_even_with_blocked_first_message(self):
+        entered,release=threading.Event(),threading.Event()
+        self.addCleanup(release.set)
+        def slow(*args):
+            entered.set()
+            release.wait(2)
+        self.chat.channel_message.side_effect=slow
+        self.hub.configure("telegram",dict(owner_id="one",token="old"))
+        bot=self.adapter(self.hub)
+        self.assertTrue(bot.receive("one","1","first"))
+        self.assertTrue(entered.wait(1))
+        self.assertTrue(bot.receive("one","2","second"))
+        self.hub.remove("telegram")
+        release.set()
+        self.assertFalse(bot.receive("one","3","third"))
+        self.assertEqual(self.chat.channel_message.call_count,1)

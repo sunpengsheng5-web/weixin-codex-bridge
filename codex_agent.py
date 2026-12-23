@@ -265,6 +265,7 @@ class Agent:
                   and item.get("phase") in (None, "final_answer")):
                 reply = item["text"].strip()
             elif kind == "turn.completed":
+                self.usage=event.get("usage")
                 done = True
             elif kind == "turn.failed":
                 raise ValueError
@@ -273,6 +274,7 @@ class Agent:
         return reply
 
     def ask(self, text: str, images=None) -> str:
+        self.usage=None
         if not isinstance(text, str) or (not text.strip() and not images):
             raise RuntimeError("请输入任务内容或发送图片。")
         with self._serial:
