@@ -65,9 +65,11 @@ class Window:
         self.running = False
         self.stage = "start"
         self.last_poll = 0
-        self.tray = Tray(lambda: root.after_idle(self.show),
-                         lambda: root.after_idle(self.close),
-                         lambda: root.after_idle(self.switch_startup))
+        # The Win32 window proc runs inside Tk's event pump. Calling Tk from
+        # that ctypes callback can corrupt Tcl's Python thread state.
+        self.tray = Tray(lambda: self.emit("tray_show"),
+                         lambda: self.emit("tray_exit"),
+                         lambda: self.emit("tray_startup"))
         self.tray.start()
         self.next_heartbeat = 0
         self.canvas = tk.Canvas(root, width=width, height=height, bg=PAPER,
@@ -272,6 +274,15 @@ class Window:
                 stage,value=self.pipe.get_nowait()
             except queue.Empty:
                 break
+            if stage == "tray_exit":
+                self.close()
+                return
+            if stage == "tray_show":
+                self.show()
+                continue
+            if stage == "tray_startup":
+                self.switch_startup()
+                continue
             if stage == "poll":
                 self.last_poll = value
                 if self.stage in ("connecting","network"):

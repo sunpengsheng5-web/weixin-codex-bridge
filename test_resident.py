@@ -1,5 +1,7 @@
 """Exercise the foreground/background transitions without logging in to Weixin."""
 import os
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -38,6 +40,34 @@ class ResidentTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     resident.toggle_autostart()
                 self.assertEqual(target.read_bytes(),b"unrelated")
+
+    @unittest.skipUnless(os.environ.get("WXCODEX_TRAY_INTEGRATION")=="1",
+                         "requires an interactive Windows session")
+    def test_native_events_during_tk_mainloop_exit_cleanly(self):
+        # An update() loop alone does not exercise Tk's GIL release in mainloop().
+        script = """
+import os, tkinter as tk, weixin, tray
+from pathlib import Path
+weixin.ACCOUNT=Path.cwd()
+weixin.autostart_enabled=lambda: False
+weixin.post_status=lambda *args,**kwargs: None
+weixin.Window.start=lambda self: None
+weixin.Tray=lambda *a: tray.Tray(*a,class_name='WeixinNativeTest'+str(os.getpid()))
+root=tk.Tk()
+w=weixin.Window(root)
+events=[]
+w.show=lambda:events.append('show')
+w.switch_startup=lambda: events.append('startup')
+root.after(120,lambda: tray._post(w.tray.hwnd,tray.SHOW_MESSAGE,0,0))
+root.after(250,lambda: w.tray.callbacks[tray._STARTUP]())
+root.after(450,lambda: tray._post(w.tray.hwnd,0x10,0,0))
+root.after(4000,root.quit)
+root.mainloop()
+assert events==['show','startup'] and w.stop.is_set() and not w.tray.hwnd
+"""
+        proc=subprocess.run([sys.executable,"-B","-c",script],cwd=Path(__file__).parent,
+                            capture_output=True,timeout=12,creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(proc.returncode,0,proc.stderr[:500])
 
     @unittest.skipUnless(os.environ.get("WXCODEX_TRAY_INTEGRATION")=="1",
                          "requires an interactive Windows session")
