@@ -13,20 +13,33 @@
 > [!WARNING]
 > **扫码账号可以操作这台电脑。** 程序可以读取本机会话与文件，切换到其他工作目录，运行命令，发起网络请求，调用已配置的工具，并把结果发回微信。请使用本人独享的 Windows 账户和微信，先在无敏感数据的测试目录中试用。不要向他人展示二维码。详细边界见 [安全说明](SECURITY.md)。
 
-## 五分钟上手
+## 第一次安装
 
-准备一台保持联网的 Windows 电脑、可使用 ClawBot 的手机微信和已登录的本机智能体。使用 [Windows x64 便携版](docs/portable.md) 时，完整解压 ZIP，保留同级 `_internal` 目录，双击 `Weiqiao.exe`，从第 3 步开始。运行便携版无需安装 Python，包内不含模型客户端和账号。
+**Windows x64 用户选便携版。** 无需安装 Python 或 OpenClaw。微桥负责收发任务，电脑上还需要一个可用的智能体。下面以 Codex 为例。
 
-从源码运行 Codex 需准备以下组件。
+1. **准备 Codex。** 已在这台 Windows 电脑上登录并使用 Codex 的用户可跳到第 2 步。首次使用请打开 [Codex 官方安装说明](https://developers.openai.com/codex/cli/)，选择 Windows，安装后在 PowerShell 运行 `codex`，按提示登录。Claude Code 和 DeepSeek 用户请看[智能体配置](docs/agents.md)。
+2. **下载并解压。** 点击 [Weiqiao-Windows-x64-portable.zip](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)，下载完成后右键选择「全部解压」。打开解压后的 `Weiqiao` 文件夹，双击 `Weiqiao.exe`。保留同级的 `_internal` 文件夹。下载到 `Source code` 或只有 `install.cmd` 时，请重新选择上面的便携包。
+3. **绑定微信。** 用本人手机微信「扫一扫」扫描电脑上的二维码，在手机确认。若手机显示登录数字，只在微桥弹窗中输入。电脑还会询问是否允许此微信操作本机，确认是本人扫码后选「是」。如提示更换已有机器人，请先核对是否要更换。
+4. **检查微信。** 等顶部微信显示「已接入」，打开手机微信里的 ClawBot 私聊，发送 `状态`。收到智能体、目录、会话和排队信息，就说明消息收发正常。这一步不调用模型。
+5. **检查智能体。** 在电脑上点「文件 → 选择目录…」，选一个空的测试文件夹。再从同一私聊发送 `只回复“测试成功”，不要读写文件`。收到回复后，到「任务记录」确认该条显示「已完成」「已回传」。这一步会调用模型，可能消耗额度。
 
-- 已登录的 Windows 版 Codex。程序会检查 `codex.exe` 的 OpenAI 发布者签名。可先运行 `codex login status` 确认可用。使用本机账号的额度和服务权限。
-- [Python 3.12](https://www.python.org/downloads/windows/)，包含 Python Launcher、Tcl/Tk、pip 和 venv。可运行 `py -3.12 --version` 检查。
+再次运行时如果看不到窗口，先在 Windows 任务栏右下角展开隐藏的图标，单击微桥。需要完全退出时，右击图标选「退出程序」。
 
-1. 下载当前分支源码 ZIP，完整解压到普通用户有写权限的目录。也可以直接克隆仓库。
-2. 双击 `install.cmd`。安装器在项目内创建 `.venv`，安装依赖并生成「微信连接 Codex」快捷方式。无需管理员权限。若组织策略阻止运行，请先联系管理员。
-3. 用自己的手机微信扫码，在手机和电脑上核对并确认授权。若提示更换原有机器人，请先确认是否要切换。
-4. 在微信的 ClawBot 私聊发送 **帮助**，再发送 **状态**。默认工作目录为 `%USERPROFILE%\WeixinCodex-Workspace`。
-5. 试发下面这条任务。确认手机收到文件，打开后核对内容。
+[安装排错、升级与卸载](docs/portable.md) · [钉钉和飞书](docs/channels-cn.md) · [Telegram、Discord 和 Slack](docs/channels-intl.md)
+
+<details>
+<summary>开发者可选 · 从源码安装</summary>
+
+1. 在 Windows 上安装并登录 Codex。源码安装脚本会检查 `codex.exe` 的 OpenAI 发布者签名。
+2. 安装 [Python 3.12](https://www.python.org/downloads/windows/)，包含 Python Launcher、Tcl/Tk、pip 和 venv。在 PowerShell 运行 `py -3.12 --version`，确认输出为 `Python 3.12.x`。
+3. 下载 [weixin-codex-bridge-v0.3.0.zip](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/weixin-codex-bridge-v0.3.0.zip)，完整解压到当前用户可写的文件夹，打开 `weixin-codex-bridge-v0.3.0`。
+4. 双击 `install.cmd`，等待安装器创建 `.venv`、联网安装依赖并启动微桥。首次使用按上面的第 3 至 5 步绑定和验证，以后双击项目目录里的「微信连接 Codex」快捷方式即可。无需管理员权限。若组织策略阻止脚本运行，请联系管理员。
+
+</details>
+
+### 试用文件交付
+
+确认任务能正常执行后，可在测试目录里试发以下任务。收到微信附件后打开核对内容。这会再调用一次模型。
 
 ```text
 交付 生成一个清单.txt，列出三条出差前的检查事项，写完后读回核对。
