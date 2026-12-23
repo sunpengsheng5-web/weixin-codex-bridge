@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 import subprocess
 import threading
+import time
 import tomllib
+from typing import NamedTuple
 import uuid
 
 
@@ -37,9 +39,18 @@ _PROGRESS = {
     "command_execution": "正在运行本机命令",
     "file_change": "正在修改工作目录内的文件",
     "mcp_tool_call": "正在调用已连接的工具",
+    "custom_tool_call": "正在调用工具",
+    "dynamic_tool_call": "正在调用工具",
     "web_search": "正在查询网络资料",
     "collab_tool_call": "正在协调子任务",
 }
+
+
+class ToolActivity(NamedTuple):
+    """One immutable snapshot for the tray and chat, without tool arguments or output."""
+    completed: int
+    label: str
+    updated: float
 
 
 def _thread(value):
@@ -205,6 +216,7 @@ class Agent:
             raise ValueError("请选择有效的工作目录。")
         self.thread_id = _thread(thread_id)
         self.progress = progress
+        self.tool_activity = None
         self._lock = threading.RLock()
         self._serial = threading.Lock()
         self._tree = None
@@ -240,6 +252,8 @@ class Agent:
     def _read(self, stream, requested):
         ready, done, reply = False, False, ""
         announced = set()
+        pending = {}
+        completed = 0
         for line in stream:
             event = json.loads(line)
             kind = event.get("type")
@@ -254,9 +268,18 @@ class Agent:
                         break
                     self.thread_id = current
                     ready = True
-            elif kind == "item.started" and tool in _PROGRESS and tool not in announced:
-                announced.add(tool)
-                if self.progress:
+            elif kind in ("item.started", "item.completed") and tool in _PROGRESS:
+                key = item.get("id") or tool
+                if kind == "item.started":
+                    pending[key] = _PROGRESS[tool]
+                else:
+                    pending.pop(key, None)
+                    completed += 1
+                label = next(reversed(pending.values()), "")
+                self.tool_activity = ToolActivity(completed, label, time.monotonic())
+                # Only the log is throttled. Every event updates live progress.
+                if kind == "item.started" and tool not in announced and self.progress:
+                    announced.add(tool)
                     try:
                         self.progress(_PROGRESS[tool])
                     except Exception:
@@ -282,6 +305,7 @@ class Agent:
                 if self._closed:
                     raise RuntimeError("Codex 已停止。")
                 self._stopped = None
+                self.tool_activity = None
             try:
                 return self._run(text.strip() or "请分析这张图片。", images)
             except Exception:

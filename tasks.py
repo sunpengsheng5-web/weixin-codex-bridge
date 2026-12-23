@@ -18,10 +18,10 @@ from ilink import ILink, Expired
 from media import Media, LIMIT
 from sessions import Catalog
 from project_picker import ProjectPicker, intent
-from codex_agent import Agent, _PROGRESS
+from codex_agent import Agent, ToolActivity, _PROGRESS
 from schedule_jobs import Jobs
 from task_store import Journal, trigger
-from task_ledger import Ledger, NAMES, usage_fields
+from task_ledger import Ledger, NAMES, scope, usage_fields
 
 PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
 SESSION_SWITCH = ("切换","切换会话","继续会话","/resume")
@@ -65,6 +65,32 @@ def route_of(ctx):
 
 SWITCH = (*SESSION_SWITCH,"切换目录","切换项目","/cd")
 BLOCKED = "未切换，任务未执行。说「切到项目名」或发「项目」选择，再发送任务。"
+
+
+def progress_query(text):
+    """Only a standalone check-in is a control. Keep requests with a subject or a second action."""
+    if len(text)>64:
+        return False
+    cmd="".join(text.split())
+    if re.fullmatch(r"[?？]+",cmd):
+        return True
+    cmd=cmd.rstrip("?？!！。.…")
+    return bool(re.fullmatch(
+        r"(?:(?:请问|问一下|看一下|查一下|看看)[，,]?)?(?:现在|目前)?(?:这个任务|任务)?"
+        r"(?:(?:状态|进度|进展)(?:呢|如何|怎么样了?|到哪(?:一步|里)?了)?"
+        r"|(?:已经)?(?:(?:做|弄|处理|执行|跑|查|搞)?(?:好|完)|完成|结束|搞定|卡住?|卡死"
+        r"|有结果|出结果|结果出来|查到)(?:了?没(?:有)?|了?[吗嘛么])"
+        r"|(?:还没|有没有)(?:做完|好|完成|结果|查到)(?:[吗么啊])?"
+        r"|(?:还在|正在)(?:工作|处理|执行|运行|跑|做|查)(?:中)?[吗么]"
+        r"|(?:做|执行|进行|处理)?到哪(?:一步|里|儿)?了|怎么样了|咋样了"
+        r"|还(?:需)?要多久|还得多久|多久了|什么时候(?:能)?(?:好|完成|做完|结束))",cmd))
+
+
+def duration(seconds):
+    minutes,seconds=divmod(max(0,int(seconds)),60)
+    if not minutes:
+        return f"{seconds} 秒"
+    return f"{minutes} 分 {seconds} 秒" if seconds else f"{minutes} 分钟"
 
 
 def is_switch(text):
@@ -414,8 +440,63 @@ class Tasks:
             self.emit("delivery")
         return False
 
-    def report(self,ctx=None):
+    def _live_progress(self):
+        activity=getattr(self.active,"tool_activity",None)
+        if self.cancelled:
+            return "正在停止",None
+        if isinstance(activity,ToolActivity) and activity.updated>=self.started:
+            return activity.label or "处理中",activity
+        return self.progress,None
+
+    def _running_report(self,ctx):
+        now=time.monotonic()
+        phase,activity=self._live_progress()
+        number=next((r["attempt"]["number"] for r in self.journal.by_state("running")
+                     if "attempt" in r and route_of(r["ctx"])==route_of(ctx)),None)
+        prefix=f"任务 #{number} " if number else ""
+        lines=[f"{prefix}{phase}，已用 {duration(now-self.started)}。"]
+        if self.cancelled:
+            return lines[0]
+        if activity:
+            gap=now-activity.updated
+            last="刚刚" if gap<1 else f"{duration(gap)}前"
+            count=f"工具已返回 {activity.completed} 次 · " if activity.completed else ""
+            lines.append(f"{count}{last}更新")
+        elif now-self.started>=60 and self.provider=="codex":
+            lines.append("暂未收到工具进展。")
+        return "\n".join(lines)
+
+    def _recent_report(self,ctx):
+        origin=scope(route_of(ctx))
+        for record in self.ledger.records(self.journal):
+            if (record["scope"]!=origin or record["provider"]!=self.provider
+                    or record["thread"]!=self.thread_id or Path(record["root"])!=self.root
+                    or progress_query(record["title"])):
+                continue
+            item=self.ledger.view(record)
+            summary=f"最近的任务 #{item['number']} {item['status']}"
+            if item.get("duration"):
+                summary+=f"，用时 {duration(item['duration'])}"
+            if item.get("sent"):
+                sent=datetime.fromtimestamp(item["sent"])
+                when=sent.strftime("%H:%M" if sent.date()==datetime.now().date() else "%m-%d %H:%M")
+                summary+=f"，{when} 已回传"
+            elif item["delivery"]=="待回传":
+                summary+="，结果待回传"
+            return summary+"。"
+        return "当前没有正在执行的任务。"
+
+    def report(self,ctx=None,*,brief=False):
         with self.lock:
+            waiting=self.pending.qsize()
+            unavailable=self.blocked or self.reselect
+            status=self._running_report(ctx) if self.active else (BLOCKED if unavailable else "空闲")
+            if brief:
+                if self.active:
+                    return status+(f"\n另有 {waiting} 项排队。" if waiting else "")
+                if waiting:
+                    return f"有 {waiting} 项排队，尚未开始。"
+                return BLOCKED if unavailable else self._recent_report(ctx)
             interrupted=self.journal.by_state("interrupted")
             pending=[r for r in self.journal.by_state("outbox") if route_of(r["ctx"])==route_of(ctx)]
             detail=""
@@ -423,10 +504,8 @@ class Tasks:
                 detail+=f"\n{len(interrupted)} 条任务中断，可能已有改动。请检查后决定是否重新发送。"
             if pending:
                 detail+=f"\n{len(pending)} 条待回传。若上下文已失效，请发送「补发结果」。"
-            status=self.progress if self.active else (BLOCKED if self.blocked or self.reselect else "空闲")
-            elapsed=f"（{int(time.monotonic()-self.started)} 秒）" if self.active else ""
-            return (f"本机 {PROVIDERS[self.provider]} · {status}{elapsed}\n目录  {self.root}\n"
-                    f"会话  {self.thread_id or '新会话'}\n排队  {self.pending.qsize()} 条{detail}")
+            return (f"本机 {PROVIDERS[self.provider]} · {status}\n目录  {self.root}\n"
+                    f"会话  {self.thread_id or '新会话'}\n排队  {waiting} 条{detail}")
 
     def activity(self, category, message):
         # Only fixed phase descriptions and counts belong in the activity log.
@@ -452,7 +531,7 @@ class Tasks:
             return dict(root=str(self.root),thread=self.thread_id or "",
                         provider=self.provider,deepseek_key_set=bool(self._deepseek_key),
                         blocked=bool(self.blocked or self.reselect),active=active,
-                        progress=self.progress if active else "空闲",
+                        progress=self._live_progress()[0] if active else "空闲",
                         elapsed=int(time.monotonic()-self.started) if active else 0,
                         calls=self.calls,budget=self.ledger.budget(),queue=rows,**counts)
 
@@ -632,8 +711,8 @@ class Tasks:
                                    "项目 / 新对话 / 状态 / 停止 / 清空队列 / 上次结果 / 补发结果\n"
                                    "已有 Codex 会话和新建定时任务请先切换到 Codex。")
                 return
-            if cmd in ("状态","进度","/status"):
-                self.reply(ctx,self.report(ctx))
+            if cmd in ("状态","/status") or progress_query(cmd):
+                self.reply(ctx,self.report(ctx,brief=cmd not in ("状态","/status")))
                 return
             if cmd in ("停止","取消任务","停止任务","/stop"):
                 self.reply(ctx,self.desktop_stop())
@@ -669,7 +748,7 @@ class Tasks:
             self.reply(ctx,BLOCKED if is_switch(text) else "已有 15 条消息排队，请稍后重发。")
             return
         if self.active:
-            self.reply(ctx,"已加入队列。发送「状态」可查看进度，发送「停止」可取消当前任务。")
+            self.reply(ctx,"已排队。")
 
     def tick(self):
         if self.retry.is_set():
@@ -1004,6 +1083,9 @@ class Tasks:
     def handle(self,text,ctx,items,job,row):
         cmd=text.strip().replace("\u3000"," ")
         if not job:
+            # A check-in may already be in an older installation's durable queue.
+            if not items and progress_query(cmd):
+                raise Notice(self.report(ctx,brief=True))
             picker=self.picker(ctx)
             receipt=row.get("receipt") or picker.received()
             action=picker.handle(cmd if not items else "",receipt,self.catalog,self.root)
