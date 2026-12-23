@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>微桥托盘图标</title>
+  <defs><linearGradient id="t" x2="1" y2="1"><stop stop-color="#136fff"/><stop offset="1" stop-color="#5e20ec"/></linearGradient></defs>
+  <rect width="16" height="16" rx="4" fill="url(#t)"/>
+  <path fill="#fff" d="M2 12V8a3.5 3.5 0 0 1 6-2.45A3.5 3.5 0 0 1 14 8v2h-2V8a1.5 1.5 0 1 0-3 0v2H7V8a1.5 1.5 0 0 0-3 0v2Z"/>
+  <circle cx="10.5" cy="9.25" r="1" fill="#6dffb2"/>
+</svg>

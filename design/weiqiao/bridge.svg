@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="520" height="220" viewBox="0 0 520 220">
+  <title>微信消息与本机终端之间的双向连接</title>
+  <defs>
+    <linearGradient id="mint" x1=".15" y1="0" x2=".75" y2="1"><stop stop-color="#92ffdd"/><stop offset=".44" stop-color="#36e8b7"/><stop offset="1" stop-color="#0ecc9d"/></linearGradient>
+    <linearGradient id="jade"><stop stop-color="#1bc1a4"/><stop offset=".29" stop-color="#41edbd"/><stop offset=".46" stop-color="#00c999"/><stop offset="1" stop-color="#00a68b"/></linearGradient>
+    <linearGradient id="ink" x1="0" x2=".8" y2="1"><stop stop-color="#92b7ff"/><stop offset=".4" stop-color="#607aff"/><stop offset="1" stop-color="#5840fb"/></linearGradient>
+    <linearGradient id="indigo"><stop stop-color="#5457f1"/><stop offset=".38" stop-color="#8583ff"/><stop offset=".6" stop-color="#5443ee"/><stop offset="1" stop-color="#3520c8"/></linearGradient>
+    <linearGradient id="light" x1=".3" x2=".6" y2="1"><stop stop-color="white"/><stop offset=".55" stop-color="#f6f9ff"/><stop offset="1" stop-color="#c3d2ff"/></linearGradient>
+    <linearGradient id="rim" x1="0" x2=".6" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity=".2"/></linearGradient>
+    <linearGradient id="line"><stop stop-color="#0ddeac"/><stop offset=".5" stop-color="#5daaff"/><stop offset="1" stop-color="#7355ff"/></linearGradient>
+    <filter id="blur" x="-60%" y="-300%" width="220%" height="700%"><feGaussianBlur stdDeviation="10"/></filter>
+    <filter id="glow" x="-60%" y="-100%" width="220%" height="300%"><feGaussianBlur stdDeviation="3"/></filter>
+    <pattern id="grid" width="92" height="50" patternUnits="userSpaceOnUse"><path d="M0 0L92 50M92 0L0 50" fill="none" stroke="#8e9dfc" stroke-width=".7"/></pattern>
+    <radialGradient id="fade"><stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="edge"><rect width="520" height="220" fill="url(#fade)"/></mask>
+    <path id="tile" d="M-69-8-15-37Q0-45 15-37L69-8Q84 0 69 8L15 37Q0 45-15 37L-69 8Q-84 0-69-8Z"/>
+    <path id="base" d="M-76.5 0V12Q-76 17-69 21L-15 50Q0 58 15 50L69 21Q76 17 76.5 12V0Z"/>
+    <g id="dock">
+      <use xlink:href="#base" fill="url(#light)" stroke="white" stroke-width=".8"/>
+      <use xlink:href="#tile" fill="#f0f4ff" fill-opacity=".76" stroke="#fff" stroke-width="1.5"/>
+      <use xlink:href="#tile" fill="none" stroke="#ccd6ff" stroke-width="1" transform="scale(.9)"/>
+      <path d="M-57 23l13 7m6 3 2 1" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <path id="wires" d="M182 133l24 12q11 6 23 0l74-40q11-6 22 0l17 9M188 151l21 11q11 6 23 0l74-40q11-6 22 0l22 12"/>
+    <path id="spark" d="M0-9Q1-1 8 0Q1 1 0 9Q-1 1-8 0Q-1-1 0-9"/>
+    <path id="bubble" d="M-32 0a32 18 0 1 1 64 0A32 18 0 0 1 0 18q-6 0-12-1l-14 2.5 4.5-6A32 18 0 0 1-32 0"/>
+    <path id="cli" d="M-24-4l21 2-4 12M5 8l17-9" fill="none" stroke-width="7.2" stroke-linejoin="round" stroke-linecap="round"/>
+  </defs>
+  <rect width="520" height="220" mask="url(#edge)" fill="url(#grid)" opacity=".63"/>
+  <g fill="none" stroke="#a7bcff" stroke-width="1.1" stroke-dasharray="3 5" stroke-linecap="round">
+    <path d="M30 124l94-51q15-8 31 0l52 28q10 5 19 0l122-66q13-7 25 0l117 64M75 154l99 53M454 132l-111 60q-8 4-15 0l-41-22"/>
+  </g>
+  <ellipse cx="141" cy="161" rx="79" ry="22" fill="#5789dd" opacity=".24" filter="url(#blur)"/>
+  <ellipse cx="371" cy="146" rx="83" ry="21" fill="#5549fc" opacity=".28" filter="url(#blur)"/>
+  <g fill="none" stroke-linecap="round">
+    <use xlink:href="#wires" stroke="#7479fc" stroke-width="6" opacity=".45" filter="url(#glow)" transform="translate(0 5)"/>
+    <use xlink:href="#wires" stroke="#fff" stroke-width="7"/>
+    <use xlink:href="#wires" stroke="url(#line)" stroke-width="4"/>
+    <use xlink:href="#wires" stroke="#fff" stroke-width="1.25" transform="translate(0 -1)" opacity=".72"/>
+  </g>
+  <g transform="translate(140 117)">
+    <use xlink:href="#dock" transform="scale(1.08)"/>
+    <use xlink:href="#tile" y="-2" filter="url(#glow)" fill="#00c786" opacity=".48"/>
+    <use xlink:href="#base" y="-23" fill="url(#jade)"/>
+    <use xlink:href="#tile" y="-23" fill="url(#mint)" stroke="url(#rim)" stroke-width="2"/>
+    <use xlink:href="#bubble" y="-23" fill="#07b68c"/>
+    <use xlink:href="#bubble" y="-26" fill="#d6fff3"/>
+    <use xlink:href="#bubble" y="-29" fill="white"/>
+    <g fill="#11c894" transform="translate(0 -29)"><ellipse cx="-12" rx="4" ry="3"/><ellipse rx="4" ry="3"/><ellipse cx="12" rx="4" ry="3"/></g>
+  </g>
+  <g transform="translate(373 103)">
+    <use xlink:href="#dock" transform="scale(1.08)"/>
+    <use xlink:href="#tile" y="-2" filter="url(#glow)" fill="#4d42ef" opacity=".5"/>
+    <use xlink:href="#base" y="-23" fill="url(#indigo)"/>
+    <use xlink:href="#tile" y="-23" fill="url(#ink)" stroke="url(#rim)" stroke-width="2"/>
+    <use xlink:href="#cli" y="-25" stroke="#3231da"/><use xlink:href="#cli" y="-28" stroke="#d6daff"/><use xlink:href="#cli" y="-30" stroke="white"/>
+    <path d="M51 21l12-6m-18 9-2 1" stroke="#9480ff" stroke-width="2" stroke-linecap="round" transform="translate(0 -18)"/>
+  </g>
+  <g fill="white" stroke-width="2"><circle cx="247" cy="135" r="4" stroke="#65a2ff"/><circle cx="281" cy="135.5" r="4.2" stroke="#6e88ff"/><circle cx="56" cy="110" r="3" stroke="#8db8ff"/><circle cx="465" cy="85" r="3" stroke="#9693ff"/></g>
+  <use xlink:href="#spark" x="198" y="49" fill="#67a4ff"/><use xlink:href="#spark" x="311" y="172" fill="#897fff"/><use xlink:href="#spark" x="66" y="77" fill="#25deb4" transform="translate(13 16) scale(.8)"/>
+  <g fill="#fff"><use xlink:href="#spark" x="444" y="47"/><use xlink:href="#spark" x="173" y="157"/></g>
+  <g fill="#adaaff"><circle cx="231" cy="78" r="3"/><circle cx="400" cy="159" r="2.4"/></g><circle cx="101" cy="173" r="3.4" fill="#3ee3b4"/>
+</svg>

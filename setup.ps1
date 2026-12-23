@@ -59,14 +59,15 @@ try {
         $shortcut.TargetPath = $pythonw
         $shortcut.Arguments = $launchArgs
         $shortcut.WorkingDirectory = $root
-        $shortcut.Description = '微信连接本机 Codex'
+        $shortcut.Description = '微桥 · 本机智能体工作台'
+        $shortcut.IconLocation = (Join-Path $root 'assets\weiqiao.ico') + ',0'
         $shortcut.Save()
     } elseif ($shortcut.TargetPath -ne $pythonw -or $shortcut.Arguments -ne $launchArgs) {
         throw '已保留同名的其他快捷方式。请先将其改名，或在新目录解压后重试。'
     }
     Write-Host '安装完成。下次双击项目目录里的“微信连接 Codex”即可运行。'
     if (-not $NoLaunch) {
-        Start-Process -FilePath $pythonw -ArgumentList $launchArgs -WorkingDirectory $root -WindowStyle Normal
+        Start-Process -FilePath $pythonw -ArgumentList $launchArgs -WorkingDirectory $root -WindowStyle Hidden
     }
 } catch {
     Write-Host ('安装未完成。' + $_.Exception.Message) -ForegroundColor Red

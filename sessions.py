@@ -154,6 +154,19 @@ class Catalog:
                    if not needle or any(needle in meta[k].casefold() for k in ("id","title","cwd"))]
         return records[start:start+self.PAGE_SIZE]
 
+    def projects(self):
+        """Group user threads in most-recent-first order without reading rollouts."""
+        counts = {}
+        for _, meta, _ in self._records():
+            cwd = meta["cwd"]
+            if not re.fullmatch(r"[A-Za-z]:[\\/][^:\x00-\x1f]*", cwd):
+                continue
+            path = Path(cwd)
+            if ".." in path.parts or path.is_reserved():
+                continue
+            counts[path] = counts.get(path, 0) + 1
+        return list(counts.items())
+
     def _one(self, thread_id):
         if isinstance(thread_id, str) and _ID.fullmatch(thread_id):
             rows = self._records(thread_id.lower())

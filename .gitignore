@@ -6,6 +6,8 @@ venv/
 .env*
 *.dat
 *.jobs
+*.channels
+channel_libs/
 *.log
 *.tmp
 *.zip

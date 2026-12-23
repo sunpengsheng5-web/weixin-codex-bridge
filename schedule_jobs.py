@@ -54,7 +54,7 @@ class Jobs:
             data = json.loads(dpapi(self.path.read_bytes(), True))
             if not isinstance(data["next"], int) or not isinstance(data["jobs"], list):
                 raise ValueError()
-            for job in data["jobs"]:
+            for job in data["jobs"] + data.get("claims", []):
                 datetime.fromisoformat(job["when"])
                 if type(job["daily"]) is not bool or not all(
                     isinstance(job[field], str) and job[field] for field in ("id", "root", "text")
@@ -81,6 +81,8 @@ class Jobs:
             data = self._load()
             jobs = data["jobs"]
             if text == "定时列表":
+                jobs = jobs + [j for j in data.get("claims", [])
+                               if not any(k["id"] == j["id"] for k in jobs)]
                 if not jobs:
                     return "暂无定时任务。"
                 lines = []
@@ -94,11 +96,14 @@ class Jobs:
                 match = re.fullmatch(r"取消定时\s+[#＃]?([0-9]+)", text)
                 if not match:
                     return "请发送“取消定时 编号”，编号可在“定时列表”查看。"
-                for job in jobs:
-                    if job["id"] == match[1]:
-                        jobs.remove(job)
-                        self._save(data)
-                        return f'已取消定时任务 #{job["id"]}。'
+                removed = False
+                for field in ("jobs", "claims"):
+                    rows = data.get(field, [])
+                    data[field] = [j for j in rows if j["id"] != match[1]]
+                    removed |= len(rows) != len(data[field])
+                if removed:
+                    self._save(data)
+                    return f"已取消定时任务 #{match[1]}。"
                 return "找不到该编号，请查看“定时列表”。"
             now = _now()
             try:
@@ -116,6 +121,13 @@ class Jobs:
             data["next"] += 1
             self._save(data)
             return f'已添加定时任务 #{job["id"]}，{_label(job)}，项目为 {Path(root).name}。'
+
+    def list_desktop(self):
+        with _LOCK:
+            data=self._load()
+            rows=data["jobs"]+[r for r in data.get("claims",[])
+                              if not any(a["id"]==r["id"] for a in data["jobs"])]
+            return sorted(rows,key=lambda r:r["when"])
 
     def due(self, capacity=1000) -> list[dict]:
         with _LOCK:
@@ -137,8 +149,24 @@ class Jobs:
                     job["when"] = (when + timedelta(days=1)).isoformat(timespec="microseconds")
                     keep.append(job)
                 if now - when <= GRACE:
-                    ready.append({key: job[key] for key in ("id", "root", "text")})
+                    ready.append(dict(job, when=when.isoformat(timespec="microseconds"), daily=False))
             if changed:
                 data["jobs"] = keep
-                self._save(data)  # Dequeue durably before releasing tasks to the worker.
+                data.setdefault("claims", []).extend(ready)
+                self._save(data)
             return ready
+
+    def claims(self):
+        with _LOCK:
+            return self._load().get("claims", [])
+
+    def start(self, job):
+        """Consume exactly one trigger, under the same lock as cancellation."""
+        with _LOCK:
+            data = self._load()
+            claims = data.get("claims", [])
+            if job not in claims:
+                return False
+            claims.remove(job)
+            self._save(data)
+            return timedelta(0) <= _now() - datetime.fromisoformat(job["when"]) <= GRACE

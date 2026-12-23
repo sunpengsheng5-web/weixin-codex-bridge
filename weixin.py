@@ -2,6 +2,7 @@
 import ctypes as ct
 import json
 import os
+from pathlib import Path
 import queue
 import sys
 import threading
@@ -12,7 +13,11 @@ if __name__ == "__main__" and "--worker" not in sys.argv:
     raise SystemExit(0)
 
 import tkinter as tk
-from tkinter import messagebox, simpledialog
+from tkinter import filedialog, messagebox, simpledialog
+
+extras=Path(__file__).resolve().parent/"channel_libs"
+if extras.is_dir() and sys.prefix==sys.base_prefix:
+    sys.path.insert(1,str(extras))
 
 from bridge import HOME, STATUS, ACCOUNT, Relay, atomic, save, load, valid
 from ilink import ILink, Expired, QRExpired
@@ -22,12 +27,10 @@ from resident import autostart_enabled, toggle_autostart
 if sys.prefix == sys.base_prefix:
     sys.path.append(str(HOME / "libs"))
 import qrcode
-from PIL import ImageTk
+from desktop import Workbench
+from channel_hub import ChannelHub
 
-TITLE = "微信 · Codex 私聊"
-INK, MUTED, GREEN = "#142D2C", "#516966", "#007D59"
-FAINT, BORDER, PAPER = "#EDF7F2", "#DDE8E5", "#FFFFFF"
-FONT = "Microsoft YaHei UI"
+TITLE = "微桥 · Weixin Codex Bridge"
 
 
 def post_status(stage, count=0, **details):
@@ -52,15 +55,14 @@ class Window:
         self.root, self.pipe = root, queue.Queue()
         root.withdraw()
         root.title(TITLE)
-        root.configure(bg=PAPER)
-        root.resizable(False, False)
-        self.scale = min(root.winfo_fpixels("1i")/96, (root.winfo_screenheight()-94)/558)
-        self.u = lambda n: int(n*self.scale)
-        u = self.u
-        width, height = u(434), u(558)
-        x, y = (root.winfo_screenwidth()-width)//2, (root.winfo_screenheight()-height)//2
-        root.geometry(f"{width}x{height}+{x}+{max(y,10)}")
-        self.stop, self.chat, self.picture = threading.Event(), None, None
+        sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+        self.scale=min(root.winfo_fpixels("1i")/96,(sw-24)/772,(sh-98)/501)
+        self.u=lambda n:max(1,round(n*self.scale)) if n else 0
+        width,height=min(sw-40,self.u(952)),min(sh-100,self.u(618))
+        root.geometry(f"{width}x{height}+{(sw-width)//2}+{max(8,(sh-height-42)//2)}")
+        self.stop,self.chat,self.hub=threading.Event(),None,None
+        self.bound=ACCOUNT.exists()
+        self.rebind=threading.Event()
         self.count = 0
         self.running = False
         self.stage = "start"
@@ -72,37 +74,40 @@ class Window:
                          lambda: self.emit("tray_startup"))
         self.tray.start()
         self.next_heartbeat = 0
-        self.canvas = tk.Canvas(root, width=width, height=height, bg=PAPER,
-                                highlightthickness=0)
-        c = self.canvas
-        c.pack()
-        def text(x, y, label, size, color=INK, bold=False, anchor="center", **opts):
-            return c.create_text(u(x), u(y), text=label, anchor=anchor, fill=color,
-                                 font=(FONT, -u(size), "bold" if bold else "normal"), **opts)
-        self.text = text
-        c.create_oval(u(23),u(21),u(52),u(50), fill=GREEN, outline="")
-        c.create_polygon(u(29),u(43),u(28),u(51),u(39),u(46), fill=GREEN)
-        for x in (33,42):
-            c.create_oval(u(x)-u(2),u(35)-u(2),u(x)+u(2),u(35)+u(2),fill=PAPER,outline="")
-        text(64,36,"微信  ×  Codex",17,bold=True,anchor="w")
-        self.pill = text(408,36,"本机任务助手",13,GREEN,True,"e")
-        c.create_line(0,u(69),width,u(69),fill=BORDER)
-        self.title = text(217,109,"正在连接微信",23,bold=True)
-        self.caption = text(217,149,"请稍候",14,MUTED,width=u(382),justify="center")
-        self.detail = text(217,443,"只接收扫码账号的私聊消息",13,MUTED,
-                           width=u(392),justify="center")
-        c.create_line(u(24),u(472),u(410),u(472),fill=BORDER)
-        self.note = text(25,514,"关闭窗口后在托盘运行",13,MUTED,anchor="w")
-        self.button = tk.Button(root,text="退出",fg="white",bg=GREEN,activebackground="#006144",
-                       activeforeground=PAPER,relief="flat",bd=0,highlightthickness=0,
-                       font=(FONT,-u(14),"bold"),cursor="hand2",command=self.close)
-        self.button.place(x=u(293),y=u(493),width=u(117),height=u(41))
+        self.ui=Workbench(self)
         root.protocol("WM_DELETE_WINDOW", self.hide)
         root.bind("<Unmap>", self.minimized, add=True)
-        root.after(80, self.tick)
-        root.after(180, self.start)
+        self.tick_id=root.after(80, self.tick)
+        self.start_id=root.after(180, self.start)
         if not (self.tray.registered and ACCOUNT.exists()):
             self.show()
+
+    def choose_directory(self):
+        chat = self.chat
+        if not chat or chat.stopped():
+            return
+        target=filedialog.askdirectory(parent=self.root,title="选择微信任务的工作目录",
+                                       initialdir=str(chat.root),mustexist=True)
+        if not target or self.stop.is_set() or self.chat is not chat:
+            return
+        from tasks import Notice
+        try:
+            chat.choose_directory(target)
+        except Notice as exc:
+            messagebox.showinfo(TITLE,str(exc),parent=self.root)
+        except (RuntimeError,OSError,ValueError):
+            messagebox.showerror(TITLE,"未能保存新目录，请检查访问权限。",parent=self.root)
+
+    def switch_account(self):
+        if not self.chat or self.rebind.is_set():
+            return
+        state=self.chat.desktop_snapshot()
+        if state["active"] or state["waiting"] or state["outbox"]:
+            self.ui.notice("请等任务和回传完成后再切换账号。")
+            return
+        if self.ui.confirm("切换微信主账号？其他渠道将随主账号切换。"):
+            self.rebind.set()
+            self.ui.event("微信","正在切换账号")
 
     def show(self):
         if self.stop.is_set():
@@ -111,6 +116,7 @@ class Window:
         self.root.state("normal")
         self.root.lift()
         self.root.focus_force()
+        self.ui.refresh()
         self.record()
 
     def hide(self):
@@ -176,23 +182,8 @@ class Window:
                 continue
         return False
 
-    def icon(self, kind):
-        c,u = self.canvas,self.u
-        c.delete("body")
-        self.picture = None
-        warn = kind == "error"
-        col = "#AC5225" if warn else GREEN
-        c.create_oval(u(165),u(210),u(269),u(314),fill="#FFF1E6" if warn else FAINT,
-                      outline="",tags="body")
-        if kind in ("ready","replied","waiting"):
-            c.create_line(u(195),u(262),u(211),u(278),u(241),u(246),fill=col,
-                          width=u(6),joinstyle="round",capstyle="round",tags="body")
-        else:
-            self.text(217,258,"!" if warn else "···",40,col,True,tags="body")
-
     def display(self, stage, value=None):
-        self.stage = stage
-        c,u = self.canvas,self.u
+        self.stage=stage
         if stage == "authorize":
             self.show()
             value.put(messagebox.askyesno(TITLE,
@@ -207,64 +198,12 @@ class Window:
             value.put(simpledialog.askstring(TITLE,"请输入手机微信上显示的登录数字",
                                              show="●",parent=self.root))
             return
-        if stage == "replied":
-            self.count += 1
-        if stage in ("error","storage","expired","pin") and self.root.state()=="withdrawn":
+        if stage=="replied":
+            self.count+=1
+        if stage in ("error","storage","expired","qr") and self.root.state()=="withdrawn":
             self.show()
+        self.ui.stage(stage,value)
         self.record()
-        def labels(title, line, detail):
-            for el, s in zip((self.title,self.caption,self.detail),(title,line,detail)):
-                c.itemconfigure(el,text=s)
-        c.itemconfigure(self.note,text="关闭窗口后在托盘运行")
-        self.button.config(text="退出",command=self.close)
-        if stage == "qr":
-            labels("用手机微信扫一扫","仅用本人微信扫码。连接后可操作本机项目和会话。",
-                    "请勿转发二维码。过期后会自动刷新。")
-            c.delete("body")
-            self.picture=ImageTk.PhotoImage(qr_image(value,u(250)),master=self.root)
-            c.create_image(u(217),u(295),image=self.picture,tags="body")
-            c.itemconfigure(self.note,text="任务和附件将交给 Codex 处理")
-            self.button.config(text="取消连接")
-        elif stage == "scanned":
-            labels("请在手机上确认",value,"请在自己的设备上完成验证。")
-            self.icon(stage)
-            self.text(217,363,"等待授权",16,GREEN,True,tags="body")
-        elif stage in ("error","expired","storage"):
-            self.icon("error")
-            labels("连接需要处理",value,"请勿向他人提供二维码、验证码或登录凭据。")
-            self.text(217,363,"尚未连接",16,MUTED,True,tags="body")
-            self.button.config(text="重新扫码" if stage!="error" else "重试",
-                               command=lambda: self.start(stage!="error"))
-        elif stage == "start":
-            self.icon(stage)
-            labels("正在连接微信","正在准备本机 Codex 任务服务。","只接收扫码账号的私聊。")
-            self.text(217,363,"准备中",16,GREEN,True,tags="body")
-        else:
-            self.icon(stage)
-            title={"thinking":"Codex 正在处理任务","network":"微信连接中断",
-                   "connecting":"正在接收微信消息",
-                   "receiving":"正在接收微信附件","delivery":"微信回传失败","schedule_error":"定时任务异常",
-                   "model_error":"Codex 暂时不可用","waiting":"正在等待消息"}.get(stage,"已连接微信")
-            line = "在微信 ClawBot 里发「帮助」查看可用操作。"
-            if stage == "network":
-                line = "将自动重试。若上条消息未收到回复，请稍后重发。"
-            if stage == "thinking":
-                line = "在微信发「状态」查询进度，发「停止」中断任务。"
-            if stage == "model_error":
-                line = "请检查本机 Codex 的登录状态和网络。"
-            if stage == "delivery":
-                line = "可在微信发送「上次结果」重新获取文字回复。"
-            labels(title,line,"微信发送「会话」或「切换目录 路径」选择项目。")
-            self.text(217,349,"当前工作目录",13,MUTED,True,tags="body")
-            path=str(getattr(self.chat, "root", "正在加载"))
-            path=path if len(path)<=47 else path[:12]+"…"+path[-32:]
-            self.text(217,385,path,14,GREEN,True,tags="body",width=u(375),justify="center")
-            if self.tray.registered:
-                self.button.config(text="后台运行",command=self.hide)
-                c.itemconfigure(self.note,text="右键托盘图标可退出程序")
-            else:
-                self.button.config(text="退出程序",command=self.close)
-                c.itemconfigure(self.note,text="托盘不可用，请保持窗口开启")
 
     def tick(self):
         if self.stop.is_set():
@@ -280,6 +219,20 @@ class Window:
             if stage == "tray_show":
                 self.show()
                 continue
+            if stage=="workspace":
+                self.ui.refresh()
+                continue
+            if stage=="activity":
+                self.ui.event(*value)
+                continue
+            if stage=="rebind":
+                self.rebind.clear()
+                self.last_poll=0
+                self.count=0
+                self.chat=None
+                self.hub=None
+                self.start(True)
+                continue
             if stage == "tray_startup":
                 self.switch_startup()
                 continue
@@ -291,9 +244,11 @@ class Window:
                     self.record()
                 continue
             self.display(stage,value)
+        if self.root.state()!="withdrawn":
+            self.ui.sync()
         if time.monotonic() >= self.next_heartbeat:
             self.record()
-        self.root.after(100,self.tick)
+        self.tick_id=self.root.after(100,self.tick)
 
     def start(self, force=False):
         if self.running:
@@ -337,15 +292,20 @@ class Window:
                 save(state)
             client.connect(state["account"])
             self.chat=Tasks(state["account"],self.stop,self.emit)
+            self.bound=True
+            self.hub=ChannelHub(self.chat,self.emit)
             relay=Relay(client,self.chat,state,self.stop,self.emit,dispatch=self.chat.dispatch)
             self.emit("connecting")
             errors=0
-            while not self.stop.is_set():
+            while not self.stop.is_set() and not self.rebind.is_set():
                 try:
+                    if self.chat.storage_error:
+                        self.emit("error","任务记录保存失败，请检查磁盘后重试。")
+                        return
                     if self.chat.expired:
                         raise Expired()
                     relay.poll()
-                    if client.last_response and client.last_response!=self.last_poll:
+                    if client.poll_valid and client.last_response!=self.last_poll:
                         self.emit("poll",client.last_response)
                     errors=0
                     self.stop.wait(.2)
@@ -362,15 +322,23 @@ class Window:
         except Exception:
             self.emit("error","无法启动，请检查运行环境和本机网络。")
         finally:
+            if self.hub:
+                self.hub.close()
             if self.chat:
                 self.chat.close()
             self.running=False
+            if self.rebind.is_set():
+                self.emit("rebind")
 
     def close(self):
         if self.stop.is_set():
             return
         self.stop.set()
+        self.root.after_cancel(self.tick_id)
+        self.root.after_cancel(self.start_id)
         self.tray.stop()
+        if self.hub:
+            self.hub.close()
         if self.chat:
             self.chat.close()
         post_status("stopped",self.count)

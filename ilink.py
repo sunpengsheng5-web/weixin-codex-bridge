@@ -157,6 +157,8 @@ class ILink:
         self._account = None
         if not isinstance(account, dict):
             raise RuntimeError("本机登录信息无效，请重新扫码。")
+        self.poll_valid = False
+        self.last_response = 0
         self._account = _account(account.get("token"), account.get("owner"),
                                  account.get("base_url"), account.get("bot_id"))
         self._poll_seconds = 35
@@ -167,6 +169,7 @@ class ILink:
         return self._account
 
     def updates(self, cursor: str, stop: threading.Event) -> tuple[str, list[dict]]:
+        self.poll_valid = False
         if stop.is_set():
             return cursor, []
         account = self._connected()
@@ -174,16 +177,19 @@ class ILink:
                             data={"get_updates_buf": cursor}, timeout=self._poll_seconds)
         if result is None or stop.is_set():
             return cursor, []
-        self.last_response = int(time.time())
         suggested = result.get("longpolling_timeout_ms")
         if type(suggested) is int and suggested > 0:
             self._poll_seconds = min(60, max(5, suggested / 1000))
-        new_cursor = result.get("get_updates_buf") or cursor
-        messages = result.get("msgs") or []
+        new_cursor = result.get("get_updates_buf", cursor)
+        messages = result.get("msgs", [])
+        if not any(k in result for k in ("ret", "errcode", "msgs", "get_updates_buf")):
+            raise RuntimeError("微信轮询响应缺少有效字段。")
         if (not isinstance(new_cursor, str) or not isinstance(messages, list)
                 or not all(isinstance(msg, dict) for msg in messages)):
             raise RuntimeError("微信消息格式异常，已保留原接收位置。")
-        return new_cursor, messages
+        self.last_response = int(time.time())
+        self.poll_valid = True
+        return new_cursor or cursor, messages
 
     def _reply_account(self, peer: str, context_token: str) -> dict:
         account = self._connected()

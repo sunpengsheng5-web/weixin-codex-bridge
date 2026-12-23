@@ -19,6 +19,7 @@ FRESH = str(UUID(int=22))
 
 class FakeClient:
     def __init__(self):
+        self.poll_valid = True
         self.batch = []
         self.sent = []
 
@@ -75,7 +76,7 @@ class TaskRelayTests(unittest.TestCase):
         self.tasks = Tasks(self.state["account"].copy(), self.stop, self.emit,
                            client=self.client, base=self.base, default=self.default, spawn=False)
         self.addCleanup(self.tasks.close)
-        self.relay = Relay(self.client, None, self.state, self.stop, self.emit,
+        self.relay = Relay(self.client, self.tasks, self.state, self.stop, self.emit,
                            persist=self.persist, dispatch=self.tasks.dispatch)
 
     def receive(self, text="", items=(), **overrides):
@@ -222,11 +223,11 @@ class TaskRelayTests(unittest.TestCase):
         self.command("定时 10分钟后 执行测试")
         self.command("定时列表")
         self.assertIn("执行测试", self.client.sent[-1][2])
-        self.command("取消定时 1")
+        self.receive("取消定时 1")
         self.assertIn("已取消", self.client.sent[-1][2])
-        self.tasks.process("模拟例行任务", "job-context", [],
-                           {"root":str(self.default), "id":"2"})
-        self.agent.assert_called_once_with(self.default, self.tasks.update)
+        job = self.claim()
+        self.tasks.process(job["text"], "job-context", [], job)
+        self.agent.assert_called_once_with(self.project, self.tasks.update)
         self.assertEqual(self.tasks.thread_id, THREAD)
         self.assertEqual(self.tasks.root, self.project)
         self.assertIn("模拟结果", self.client.sent[-1][2])
@@ -239,6 +240,284 @@ class TaskRelayTests(unittest.TestCase):
         self.assertFalse(self.client.sent)
         self.agent.assert_not_called()
 
+
+    def test_failed_switch_blocks_queued_write(self):
+        self.receive("切换目录 " + str(self.base / "missing"))
+        self.receive("生成报告")
+        self.process_next()
+        self.process_next()
+        self.agent.assert_not_called()
+        self.command("切换目录 " + str(self.project))
+        self.command("继续生成报告")
+        self.assertEqual(self.agent.call_args.args[0], self.project)
+
+    def test_invalid_session_stays_blocked_after_restart(self):
+        self.command("切换 8")
+        self.tasks.close()
+        self.launch()
+        self.command("新对话")
+        self.command("生成报告")
+        self.agent.assert_not_called()
+        self.command("切换 " + THREAD)
+        self.command("继续")
+        self.agent.assert_called_once()
+
+    def test_lost_project_blocks_default(self):
+        self.command("/cd " + str(self.project))
+        self.tasks.close()
+        self.project.rmdir()
+        self.launch()
+        self.command("生成报告")
+        self.agent.assert_not_called()
+
+    def claim(self):
+        from datetime import datetime, timedelta
+        now = self.enterContext(patch("schedule_jobs._now"))
+        now.return_value = datetime(2026,12,23,9)
+        self.command("定时 1分钟后 合成")
+        now.return_value += timedelta(minutes=1)
+        return self.tasks.jobs.due()[0]
+
+    def test_cancel_claimed_when_full(self):
+        job = self.claim()
+        for i in range(15):
+            self.receive(str(i))
+        self.receive("取消定时 1")
+        self.tasks.process(job["text"],"ctx",[],job)
+        self.agent.assert_not_called()
+        self.assertIn("已取消", self.client.sent[-1][2])
+
+    def test_cancel_running(self):
+        job = self.claim()
+        def during(*args, **kwargs):
+            self.receive("取消定时 1")
+            self.assertIn("本次仍在运行", self.client.sent[-1][2])
+            return "完成"
+        with patch.object(FakeAgent,"answer",during):
+            self.tasks.process(job["text"],"ctx",[],job)
+        self.agent.assert_called_once()
+
+    def test_connection_gate_and_rebinding(self):
+        from ilink import Expired
+        job = self.claim()
+        self.tasks.close()
+        self.launch()
+        with patch.object(self.client,"updates",side_effect=OSError()):
+            with self.assertRaises(OSError):
+                self.relay.poll()
+        self.client.poll_valid = False
+        self.relay.poll()
+        self.tasks.process(job["text"],"ctx",[],job)
+        self.agent.assert_not_called()
+        self.client.poll_valid = True
+        self.relay.poll()
+        self.tasks.process(job["text"],"ctx",[],job)
+        self.tasks.process(job["text"],"ctx",[],job)
+        self.agent.assert_called_once()
+        self.receive("等待")
+        with patch.object(self.client,"updates",side_effect=Expired()):
+            with self.assertRaises(Expired):
+                self.relay.poll()
+        self.process_next()
+        self.assertIsNone(self.tasks.current)
+        self.state["account"]["owner"] = "other"
+        self.launch()
+        self.assertFalse(self.tasks.context)
+        self.assertFalse(self.tasks.online.is_set())
+        self.assertTrue(self.tasks.pending.empty())
+
+    def restart(self):
+        self.tasks.close()
+        self.launch()
+        self.relay.poll()
+
+    def test_replay_after_cursor_failure_and_dequeue(self):
+        self.persist.side_effect = OSError()
+        with self.assertRaises(OSError):
+            self.receive("private-payload")
+        self.persist.side_effect = None
+        self.state.pop("seen",None)
+        self.restart()
+        self.receive("private-payload",message_id="1")
+        self.assertEqual(self.tasks.pending.qsize(),1)
+        self.tasks.pending.get_nowait()
+        self.restart()
+        self.process_next()
+        self.agent.assert_called_once()
+        self.assertNotIn(b"private-payload",self.tasks.file.read_bytes())
+        self.assertNotIn(b"ctx-",self.tasks.file.read_bytes())
+        self.restart()
+        self.assertTrue(self.tasks.pending.empty())
+
+    def test_failed_write_no_ack(self):
+        self.tasks.active = Mock()
+        with patch("tasks.atomic",side_effect=OSError()):
+            with self.assertRaises(OSError):
+                self.receive("合成任务")
+        self.assertFalse(self.state.get("seen"))
+        self.assertTrue(self.tasks.pending.empty())
+        self.assertFalse(self.client.sent)
+
+    def test_interrupted_never_auto_runs(self):
+        with patch.object(FakeAgent,"answer",side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                self.command("修改文件")
+        self.restart()
+        self.assertTrue(self.tasks.pending.empty())
+        self.receive("状态")
+        self.assertIn("中断",self.client.sent[-1][2])
+        self.agent.assert_called_once()
+
+    def test_result_outbox_only(self):
+        with patch.object(self.client,"send",side_effect=OSError()):
+            self.command("生成")
+        self.restart()
+        self.tasks.flush_results()
+        self.assertEqual(self.client.sent[-1][2],"模拟结果")
+        self.restart()
+        self.tasks.flush_results()
+        self.assertEqual(len(self.client.sent),1)
+        self.agent.assert_called_once()
+
+    def test_recover_queued_switch_and_expired_attachment(self):
+        self.receive("切换目录 "+str(self.project))
+        self.receive("生成")
+        self.restart()
+        self.process_next()
+        self.process_next()
+        self.assertEqual(self.agent.call_args.args[0],self.project)
+        self.catalog.get.side_effect = lambda key: dict(self.row,id=key)
+        self.media.receive.return_value = self.base/"gone.png"
+        self.receive(items=[{"type":2}])
+        self.process_next()
+        self.receive("处理图片")
+        self.restart()
+        self.process_next()
+        self.assertIn("附件",self.client.sent[-1][2])
+        self.assertIsNone(self.tasks.current)
+
+    def test_recover_schedule_claim_before_enqueue_and_during_prepare(self):
+        self.claim()
+        self.tasks.close()
+        self.launch()
+        self.tasks.tick()
+        self.assertTrue(self.tasks.pending.empty())
+        self.relay.poll()
+        self.tasks.tick()
+        self.tasks.tick()
+        self.assertEqual(self.tasks.pending.qsize(),1)
+        self.emit.side_effect=lambda event: self.tasks.tick() if event=="thinking" else None
+        self.process_next()
+        self.restart()
+        self.tasks.tick()
+        self.assertTrue(self.tasks.pending.empty())
+        self.agent.assert_called_once()
+
+    def test_cancel_at_start_boundary(self):
+        self.claim()
+        self.tasks.tick()
+        self.emit.side_effect=lambda event: self.receive("取消定时 1") if event=="thinking" else None
+        self.process_next()
+        self.agent.assert_not_called()
+        self.assertFalse(self.tasks.jobs.claims())
+
+    def test_legacy_snapshot_and_missing_thread(self):
+        from bridge import dpapi
+        old=dict(root=str(self.project),thread=THREAD,context="old",last="旧结果")
+        self.tasks.file.write_bytes(dpapi(json.dumps(old).encode()))
+        self.restart()
+        self.assertEqual(self.tasks.last_result,"旧结果")
+        self.receive("等待")
+        self.catalog.get.side_effect=lambda key: None
+        self.restart()
+        self.process_next()
+        self.agent.assert_not_called()
+        self.assertIn("未切换",self.client.sent[-1][2])
+
+    def test_file_delivery_retry_verifies_original(self):
+        def generate(agent,text,images=None):
+            folder=Path(text.split("：")[-1])
+            (folder/"sample.txt").write_bytes(b"demo")
+            return "文件已生成"
+        self.media.send.side_effect=OSError()
+        with patch.object(FakeAgent,"answer",generate):
+            self.command("交付 文件")
+        path=self.media.send.call_args.args[-1]
+        path.write_bytes(b"changed")
+        self.restart()
+        self.tasks.tick()
+        self.media.send.assert_called_once()
+        self.assertIn("已失效",self.client.sent[-1][2])
+        self.agent.assert_called_once()
+
+    def test_partial_delivery_only_retries_remaining_text(self):
+        original=self.client.send
+        def send(peer,ctx,text):
+            if text=="尾":
+                raise OSError()
+            original(peer,ctx,text)
+        with patch.object(self.client,"send",side_effect=send), patch.object(
+                FakeAgent,"answer",return_value="头"*1850+"尾"):
+            self.command("长回复")
+        self.restart()
+        self.receive("补发结果")
+        self.tasks.tick()
+        self.assertEqual([m[2] for m in self.client.sent],["头"*1850,"尾"])
+        self.agent.assert_called_once()
+
+    def test_full_queue_switch_rejection_needs_new_target(self):
+        for i in range(15):
+            self.receive(str(i))
+        self.receive("/cd "+str(self.project))
+        self.receive("清空队列")
+        self.restart()
+        self.command("写报告")
+        self.agent.assert_not_called()
+        self.command("/cd "+str(self.project))
+        self.command("写报告")
+        self.agent.assert_called_once()
+
+    def test_claim_outside_grace_after_restart(self):
+        from datetime import timedelta
+        self.claim()
+        import schedule_jobs
+        schedule_jobs._now.return_value += timedelta(minutes=16)
+        self.restart()
+        self.tasks.tick()
+        self.process_next()
+        self.agent.assert_not_called()
+        self.assertFalse(self.tasks.jobs.claims())
+
+    def test_expired_during_preparation_recovers_unstarted_work(self):
+        self.emit.side_effect=lambda event: self.tasks.connection(False,expired=True) if event=="thinking" else None
+        self.command("合成")
+        self.agent.assert_not_called()
+        self.emit.side_effect=None
+        self.restart()
+        self.process_next()
+        self.agent.assert_called_once()
+
+    def test_failed_attachment_blocks_followup_across_restart(self):
+        self.media.receive.side_effect=RuntimeError()
+        self.receive(items=[{"type":4}])
+        self.receive("分析刚才的附件")
+        self.process_next()
+        self.restart()
+        self.process_next()
+        self.agent.assert_not_called()
+        self.assertIn("附件",self.client.sent[-1][2])
+
+    def test_queued_target_then_failure_does_not_migrate(self):
+        self.receive("切换目录 "+str(self.project))
+        self.receive("成功任务")
+        self.receive("切换 99")
+        self.receive("不应执行")
+        self.restart()
+        for _ in range(4):
+            self.process_next()
+        self.tasks.current.ask.assert_called_once_with("成功任务",images=None)
+        self.assertEqual(self.tasks.current.root,self.project)
+        self.assertIn("未切换",self.client.sent[-1][2])
 
 if __name__ == "__main__":
     unittest.main()

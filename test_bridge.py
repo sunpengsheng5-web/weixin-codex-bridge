@@ -90,5 +90,18 @@ class RelayTests(unittest.TestCase):
                     bridge.load()
 
 
+    def test_dispatch_failure_preserves_cursor_and_seen(self):
+        self.relay.dispatch = Mock(side_effect=OSError())
+        with self.assertRaises(OSError):
+            self.run_batch(message(5))
+        self.assertFalse(self.state.get("seen"))
+        self.assertNotIn("cursor", self.state)
+
+    def test_cursor_write_failure_not_committed_in_memory(self):
+        self.persist.side_effect = OSError()
+        with self.assertRaises(OSError):
+            self.run_batch()
+        self.assertNotIn("cursor", self.state)
+
 if __name__ == "__main__":
     unittest.main()

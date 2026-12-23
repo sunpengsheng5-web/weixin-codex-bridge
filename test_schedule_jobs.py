@@ -32,7 +32,9 @@ class TestJobs(unittest.TestCase):
         self.assertEqual(self.jobs.due(), [])
         self.now.return_value = self.start + timedelta(minutes=10)
         expected = [dict(id="1", root=str(self.root), text="合成测试-JOB-SAMPLE")]
-        self.assertEqual(Jobs(self.file).due(), expected)
+        claimed = Jobs(self.file).due()
+        self.assertEqual([{k:j[k] for k in expected[0]} for j in claimed], expected)
+        self.assertTrue(self.jobs.start(claimed[0]))
         self.assertEqual(self.jobs.due(), [])
         self.assertIn("暂无", self.command("定时列表"))
 
@@ -99,6 +101,30 @@ class TestJobs(unittest.TestCase):
             self.command("定时 1分钟后 任务")
         self.assertEqual(self.file.read_bytes(), b"not-a-state")
 
+
+    def test_cancel_claims_and_future_occurrences(self):
+        self.command("定时 每天 09:00 A")
+        self.command("定时 1分钟后 B")
+        self.now.return_value = self.start + timedelta(minutes=10)
+        self.assertFalse(self.jobs.due(capacity=0))
+        once, daily = self.jobs.due()
+        self.assertIn("已取消", self.command("取消定时 2"))
+        self.assertIn("已取消", self.command("取消定时 1"))
+        self.assertFalse(self.jobs.start(once))
+        self.assertFalse(self.jobs.start(daily))
+        self.now.return_value += timedelta(days=1)
+        self.assertFalse(self.jobs.due())
+
+    def test_claim_start_once_and_grace(self):
+        self.command("定时 1分钟后 A")
+        self.command("定时 1分钟后 B")
+        self.now.return_value += timedelta(minutes=1)
+        a,b = self.jobs.due()
+        self.now.return_value += timedelta(minutes=15)
+        self.assertTrue(self.jobs.start(a))
+        self.assertFalse(self.jobs.start(a))
+        self.now.return_value += timedelta(seconds=1)
+        self.assertFalse(self.jobs.start(b))
 
 if __name__ == "__main__":
     unittest.main()

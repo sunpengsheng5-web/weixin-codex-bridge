@@ -1,0 +1,31 @@
+# 钉钉与飞书私聊接入
+
+每个入口只允许一名用户。能以这个身份发送消息的人可以操作本机 Codex，请先核实本人 ID，限制应用可见范围。仅在本机配置界面填写密钥，不要粘贴到聊天或日志中。应用使用出站 HTTPS 和 WSS，无需开放本机公网端口。
+
+如需手动安装，在项目目录执行以下命令。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-cn.txt
+```
+
+## 钉钉
+
+1. 在[钉钉开放平台](https://open-dev.dingtalk.com/)创建企业内部应用，添加机器人能力，启用人与机器人单聊，消息接收选 Stream 模式。可参考[官方 Stream 机器人教程](https://opensource.dingtalk.com/developerpedia/docs/explore/tutorials/stream/bot/python/intro/)。
+2. 申请“企业内机器人发送消息权限”，确认允许主动发单聊。若企业要求出口 IP 白名单，按管理员要求登记本机网络出口。发布应用并将本人加入使用范围。参见[单聊发送接口](https://dingtalk.apifox.cn/api-140273128)。
+3. 填写应用的 Client ID（AppKey）和 Client Secret（AppSecret）。此适配器使用 Client ID 作为 robotCode。请管理员从该企业通讯录核实本人的 UserID，填入 Staff ID。它对应消息里的 senderStaffId，不能用手机号、钉钉号或 unionId。
+4. 保存并启动入口，在钉钉搜索该机器人，打开单聊测试。
+
+## 飞书
+
+1. 在[飞书开发者后台](https://open.feishu.cn/app)创建企业自建应用，添加机器人。申请获取用户发给机器人的单聊消息 `im:message.p2p_msg:readonly` 和以应用身份发消息 `im:message:send_as_bot`。参见[官方机器人指南](https://open.feishu.cn/document/uAjLw4CM/ukzMukzMukzM/feishu-cards/quick-start)和[发送消息接口](https://open.feishu.cn/document/server-docs/im-v1/message/create)。
+2. 填入 App ID、App Secret 和本人在**这个应用**下的 open_id（通常以 ou_ 开头）。可在飞书 API 调试台选择此应用，使用人员选择器获取本人的 open_id。不同应用的 open_id 不通用。
+3. 先启动本机入口，保持在线。在开发者后台的“事件与回调”中选择使用长连接接收事件，保存并订阅接收消息 `im.message.receive_v1`。参见[官方事件接收说明](https://open.feishu.cn/document/server-docs/event-subscription-guide/event-subscription-configure-/encrypt-key-encryption-configuration-case)。
+4. 创建并发布版本，确认审批通过、本人在可用范围内，然后打开机器人单聊测试。
+
+## 验证和排查
+
+确认电脑时间准确，使用本人单聊发送“只回复 123”，确认回复回到原单聊。在线仅表示已建立连接。无回复时核对事件订阅、本人 ID、应用发布状态和发送权限。同一应用避免同时运行多个接收实例，以免事件分给其他实例。
+
+仅处理入口启动后、最近两分钟内的纯文本，去重依据为消息 ID。群聊、附件、其他身份和明显超前的时间戳会被忽略。断开后约十秒再连接。发送失败不会改投其他人。
+
+离线验证命令为 `.\.venv\Scripts\python.exe -m unittest -v test_channels_cn`。测试使用模拟网络和官方 SDK 解析消息，无法验证企业授权或真实送达。飞书连接使用固定版本 SDK 的内部帧处理和心跳接口，升级依赖前应复测。

@@ -134,8 +134,23 @@ class Relay:
         self.since = int(time.time() * 1000) - 30_000
         self.count = 0
         self.dispatch = dispatch
+        self.tasks = (chat or getattr(dispatch, "__self__", None)) if dispatch else None
 
     def poll(self):
+        from ilink import Expired
+        tasks = self.tasks
+        if tasks and tasks.stopped():
+            return
+        try:
+            self._poll()
+        except (OSError, RuntimeError) as exc:
+            if tasks:
+                tasks.connection(False, expired=isinstance(exc, Expired))
+            raise
+        if tasks and getattr(self.client,"poll_valid",True) and not self.stop.is_set():
+            tasks.connection(True)
+
+    def _poll(self):
         state = self.state
         cursor, messages = self.client.updates(state.get("cursor", ""), self.stop)
         if self.stop.is_set():
@@ -148,14 +163,16 @@ class Relay:
             if not match:
                 continue
             key, context, text = match
-            seen = state.setdefault("seen", [])
+            seen = state.get("seen", [])
             if key in seen:
                 continue
-            # Mark before replying. A crash must never replay a response on restart.
-            state["seen"] = (seen + [key])[-256:]
-            self.persist(state)
+            # The durable queue must own the message before advancing receipt.
             if self.dispatch is not None:
-                self.dispatch(text, context, attachments)
+                self.dispatch(text, context, attachments, key=key)
+            updated = dict(state, seen=(seen + [key])[-256:])
+            self.persist(updated)
+            state.update(updated)
+            if self.dispatch is not None:
                 continue
             self.status("thinking")
             is_answer = False
@@ -187,5 +204,6 @@ class Relay:
             elif not self.stop.is_set():
                 self.status("waiting")
         if cursor and cursor != state.get("cursor"):
-            state["cursor"] = cursor
-            self.persist(state)
+            updated = dict(state, cursor=cursor)
+            self.persist(updated)
+            state.update(updated)

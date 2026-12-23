@@ -2,6 +2,7 @@
 import ctypes as ct
 from ctypes import wintypes as w
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -75,6 +76,12 @@ _free_menu = _api(_user.DestroyMenu, w.BOOL, w.HMENU)
 def _chat_icon():
     # Draw large, then resample at the taskbar's actual small-icon size.
     size = max(16, _metric(49))               # SM_CXSMICON
+    load = _api(_user.LoadImageW, w.HANDLE, w.HINSTANCE, w.LPCWSTR,
+                w.UINT, ct.c_int, ct.c_int, w.UINT)
+    path = Path(__file__).resolve().parent / "assets" / "weiqiao.ico"
+    icon = load(None, str(path), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+    if icon:
+        return icon
     image = Image.new("RGBA", (128, 128))
     draw = ImageDraw.Draw(image)
     draw.ellipse((3, 6, 124, 112), fill="#05875e", outline="#f4fffa", width=4)
@@ -136,7 +143,7 @@ class Tray:
         self.label, self.autostart = str(label)[:50], bool(autostart)
         if not self.hwnd:
             return False
-        self._data.tip = "微信 · Codex 私聊\n" + self.label
+        self._data.tip = "微桥 · 微信 × Codex\n" + self.label
         # NIM_MODIFY also tests whether Explorer still owns our icon. On shell
         # restart the old registration is lost, so register again with NIM_ADD.
         ref = ct.byref(self._data)
@@ -151,7 +158,7 @@ class Tray:
         if not menu:
             return
         try:
-            _append(menu, 1, 0, "微信 · Codex   " + self.label.replace("&", "&&"))
+            _append(menu, 1, 0, "微桥 · 微信 × Codex   " + self.label.replace("&", "&&"))
             _append(menu, 0x800, 0, None)
             _append(menu, 0, _SHOW, "打开窗口")
             _append(menu, 8 if self.autostart else 0, _STARTUP, "登录 Windows 时启动")

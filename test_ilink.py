@@ -130,5 +130,22 @@ class TestILink(unittest.TestCase):
             self.assertNotIn("secret", str(err.exception))
 
 
+    def test_only_valid_poll_confirms_connection(self):
+        self.client.connect(ACCOUNT)
+        self.http.side_effect = [requests.ReadTimeout(), response({"msgs":{}}),
+                                 response({"ret":0,"msgs":[]}), response({"ret":-14})]
+        self.client.updates("", self.stop)
+        self.assertFalse(self.client.last_response)
+        with self.assertRaises(RuntimeError):
+            self.client.updates("", self.stop)
+        self.assertFalse(self.client.last_response)
+        self.client.updates("", self.stop)
+        self.assertTrue(self.client.last_response)
+        with self.assertRaises(Expired):
+            self.client.updates("", self.stop)
+        self.assertFalse(self.client.poll_valid)
+        self.client.connect(dict(ACCOUNT,owner="other"))
+        self.assertFalse(self.client.last_response)
+
 if __name__ == "__main__":
     unittest.main()
