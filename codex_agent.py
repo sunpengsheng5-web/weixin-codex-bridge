@@ -13,6 +13,8 @@ import tomllib
 from typing import NamedTuple
 import uuid
 
+from codex_session import SessionBusy, turn_events
+
 
 _TIMEOUT = 1800
 _SYSTEM_ENV = frozenset((
@@ -116,6 +118,13 @@ def _executable():
     raise FileNotFoundError("未找到带有效 OpenAI 签名的本机 Codex。")
 
 
+def _server_command():
+    args = [str(_executable()), "app-server", "--stdio"]
+    for value in _CONFIG:
+        args.extend(("-c", value))
+    return args
+
+
 def _command(root, thread_id, images):
     # --no-daemon is for interactive clients. Keep sandbox and cwd before
     # 'resume' so an older thread's permissions do not become the defaults.
@@ -210,11 +219,12 @@ class _Tree:
 class Agent:
     """One native Codex thread. Restart each turn using its exact session UUID."""
 
-    def __init__(self, root: Path, progress=None, thread_id=None):
+    def __init__(self, root: Path, progress=None, thread_id=None, *, background=False):
         self.root = Path(root).resolve(strict=True)
         if not self.root.is_dir():
             raise ValueError("请选择有效的工作目录。")
         self.thread_id = _thread(thread_id)
+        self._background = background
         self.progress = progress
         self.tool_activity = None
         self._lock = threading.RLock()
@@ -250,12 +260,14 @@ class Agent:
                 self._stop("任务超过 30 分钟，已停止。")
 
     def _read(self, stream, requested):
+        return self._consume((json.loads(line) for line in stream), requested)
+
+    def _consume(self, events, requested):
         ready, done, reply = False, False, ""
         announced = set()
         pending = {}
         completed = 0
-        for line in stream:
-            event = json.loads(line)
+        for event in events:
             kind = event.get("type")
             item = event.get("item") or {}
             tool = item.get("type")
@@ -308,6 +320,8 @@ class Agent:
                 self.tool_activity = None
             try:
                 return self._run(text.strip() or "请分析这张图片。", images)
+            except SessionBusy:
+                raise
             except Exception:
                 with self._lock:
                     problem = self._stopped
@@ -318,7 +332,7 @@ class Agent:
             if self._closed:
                 raise ValueError
             requested = self.thread_id
-            command = _command(self.root, requested, images)
+            command = _command(self.root, requested, images) if self._background else _server_command()
             proc = subprocess.Popen(
                 command, cwd=Path(command[0]).parent, shell=False,
                 creationflags=subprocess.CREATE_NO_WINDOW, env=_environment(),
@@ -336,11 +350,20 @@ class Agent:
         timer.daemon = True
         try:
             timer.start()
-            proc.stdin.write(text.encode("utf-8"))
-            proc.stdin.close()
-            reply = self._read(proc.stdout, requested)
-            if proc.wait() != 0:
-                raise ValueError
+            if self._background:
+                proc.stdin.write(text.encode("utf-8"))
+                proc.stdin.close()
+                reply = self._read(proc.stdout, requested)
+                if proc.wait() != 0:
+                    raise ValueError
+            else:
+                events = turn_events(proc, self.root, requested, text, images)
+                reply = self._consume(events, requested)
+                proc.stdin.close()
+                try:
+                    proc.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    pass  # The completed turn is durable. The job is closed below.
         finally:
             timer.cancel()
             with self._lock:

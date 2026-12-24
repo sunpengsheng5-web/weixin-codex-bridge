@@ -37,7 +37,7 @@ class FakeClient:
 
 
 class FakeAgent:
-    def __init__(self, root, progress, thread_id=None):
+    def __init__(self, root, progress, thread_id=None, *, background=False):
         self.root, self.thread_id = root, thread_id
         self.close, self.cancel = Mock(), Mock()
         self.ask = Mock(side_effect=self.answer)
@@ -227,7 +227,7 @@ class TaskRelayTests(unittest.TestCase):
         self.assertIn("已取消", self.client.sent[-1][2])
         job = self.claim()
         self.tasks.process(job["text"], "job-context", [], job)
-        self.agent.assert_called_once_with(self.project, self.tasks.update)
+        self.agent.assert_called_once_with(self.project, self.tasks.update, background=True)
         self.assertEqual(self.tasks.thread_id, THREAD)
         self.assertEqual(self.tasks.root, self.project)
         self.assertIn("模拟结果", self.client.sent[-1][2])

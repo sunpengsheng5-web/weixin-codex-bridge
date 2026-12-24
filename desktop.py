@@ -7,6 +7,7 @@ import queue
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, font
+from uuid import UUID
 
 from PIL import Image, ImageTk
 from channel_hub import LABELS, FIELDS, STATES
@@ -214,6 +215,7 @@ class Workbench:
         self.stop=Button(self,tools,"停止任务",self.stop_task,"\ue71a",h=28,flat=True)
         self.stop.pack(side="right",padx=(u(4),u(14)))
         self.stop.enable(False)
+        self.open_chat=Button(self,tools,"在 Codex 中打开",self.open_codex,"\ue8a7",w=140,h=28,flat=True)
         self.metrics=[]
         for title in ("排队","今日任务","已回复"):
             tk.Frame(tools,bg=theme.BORDER,width=1,height=u(14)).pack(side="left")
@@ -461,7 +463,8 @@ class Workbench:
         buttons=[
             [("复制",self.copy_log),("清空",self.clear_logs)],
             [("清空队列",self.clear_queue)],
-            [("上一页",lambda:self.move_page(-1)),("下一页",lambda:self.move_page(1)),("接续会话",self.row_action)],
+            [("上一页",lambda:self.move_page(-1)),("下一页",lambda:self.move_page(1)),
+             ("打开",self.open_selected),("接续会话",self.row_action)],
             [("刷新",self.refresh),("取消定时",self.row_action),("新建定时",self.schedule)],
             [("查看",self.row_action),("清除记录",self.clear_history)]
         ]
@@ -617,6 +620,12 @@ class Workbench:
                 self.fill_table()
         busy=bool(snapshot.get("active"))
         self.stop.enable(busy)
+        if agent=="codex" and snapshot.get("thread"):
+            if not self.open_chat.winfo_manager():
+                self.open_chat.pack(side="right")
+            self.open_chat.enable(not busy)
+        else:
+            self.open_chat.pack_forget()
         for b in (self.choose,self.fresh,self.agent_button):
             b.enable(ok and not busy and not snapshot.get("waiting"))
         self.hide.enable(self.w.tray.registered)
@@ -781,6 +790,22 @@ class Workbench:
                 self.notice("工作目录已不存在。")
         except OSError:
             self.notice("无法打开工作目录。")
+
+    def open_selected(self):
+        selected=self.table.selection()
+        if self.tab==2 and selected:
+            self.open_codex(selected[0])
+
+    def open_codex(self,thread_id=None):
+        if self.snapshot.get("provider","codex")!="codex":
+            return
+        try:
+            ident=str(UUID(str(thread_id or self.snapshot.get("thread"))))
+            os.startfile("codex://threads/"+ident)
+        except ValueError:
+            self.notice("没有可打开的 Codex 会话。")
+        except OSError:
+            self.notice("无法打开会话，请检查是否已安装 Codex 桌面版。")
 
     def new_session(self):
         self.perform(lambda c:c.desktop_session())

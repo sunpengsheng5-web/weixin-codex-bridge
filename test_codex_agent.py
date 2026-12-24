@@ -37,7 +37,7 @@ class AgentTest(unittest.TestCase):
     def setUp(self):
         self.events = []
         self.ident = str(uuid.uuid4())
-        self.worker = Agent(Path.cwd(), self.events.append)
+        self.worker = Agent(Path.cwd(), self.events.append, background=True)
         self.addCleanup(self.worker.close)
 
     def test_json_and_progress(self):

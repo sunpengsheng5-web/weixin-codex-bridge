@@ -69,7 +69,7 @@ class ProjectTests(unittest.TestCase):
         target.mkdir()
         self.rows.append((target,2))
         meta=dict(self.chat.row,cwd=str(target))
-        for row,busy,fragment in ((meta,True,"仍在执行"),(None,False,"未归档"),
+        for row,busy,fragment in ((meta,True,"占用"),(None,False,"未归档"),
                                   (self.chat.row,False,"已改变")):
             self.chat.catalog.latest_for_project.return_value=row
             self.chat.catalog.is_busy.return_value=busy

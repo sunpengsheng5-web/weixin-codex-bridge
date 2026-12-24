@@ -133,7 +133,7 @@ class AgentSwitch(unittest.TestCase):
         active = service.current
         self.chat.command("微信任务")
         service.process(job["text"], "job-context", [], job)
-        self.chat.agent.assert_called_once_with(self.chat.default, service.update)
+        self.chat.agent.assert_called_once_with(self.chat.default, service.update, background=True)
         self.assertIs(service.current, active)
         self.assertEqual(service.thread_id, "claude-thread")
         self.assertEqual(service.last_result, "claude-answer")

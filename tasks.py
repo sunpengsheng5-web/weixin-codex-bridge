@@ -19,11 +19,13 @@ from media import Media, LIMIT
 from sessions import Catalog
 from project_picker import ProjectPicker, intent
 from codex_agent import Agent, ToolActivity, _PROGRESS
+from codex_session import SessionBusy
 from schedule_jobs import Jobs
 from task_store import Journal, trigger
 from task_ledger import Ledger, NAMES, scope, usage_fields
 
 PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
+BUSY_SESSION = "Codex 正占用该会话。请在电脑端切到其他对话，等会话释放后再试。"
 SESSION_SWITCH = ("切换","切换会话","继续会话","/resume")
 SESSION_COMMANDS = (*SESSION_SWITCH,"会话","会话列表","/sessions","搜索","/search","历史","/history")
 DEFAULT = Path.home() / "WeixinCodex-Workspace"
@@ -655,7 +657,7 @@ class Tasks:
                 if recorded_root and expected!=Path(recorded_root):
                     raise Notice("会话的工作目录已改变，未切换项目。")
                 if self.catalog.is_busy(thread_id):
-                    raise Notice("该会话仍在执行任务，请稍后再切换。")
+                    raise Notice(BUSY_SESSION)
             if not expected.is_absolute() or local_path(str(expected),self.default)!=expected:
                 raise Notice("原目录已改变，请重新选择。")
             self.projects.menu=None
@@ -1017,7 +1019,7 @@ class Tasks:
         if root!=Path(meta["cwd"]) or (expected is not None and root!=expected):
             raise Notice("会话目录已改变，任务未执行。请重新选择。")
         if self.catalog.is_busy(meta["id"]):
-            raise Notice("该会话仍在执行任务，未切换。请等它结束后重试。")
+            raise Notice(BUSY_SESSION)
         self.change(root,selection,meta["id"])
         return root
 
@@ -1157,7 +1159,7 @@ class Tasks:
         if root!=expected:
             raise Notice("原目录已改变，请重新指定目标。")
         if not job and self.provider=="codex" and self.thread_id and self.catalog.is_busy(self.thread_id):
-            raise Notice("该会话仍在执行任务。请等它结束，或发送「新对话」另开会话。")
+            raise Notice(BUSY_SESSION)
         use_incoming=not job and not isinstance(ctx,dict)
         if use_incoming and self.attachment_error:
             raise Notice("附件未收到，请重发附件，或发「新对话」放弃该附件。")
@@ -1202,7 +1204,7 @@ class Tasks:
                     return None
                 if not self.jobs.start(job):
                     raise Notice("已错过定时任务的执行时段，本次未执行。")
-                active=Agent(root,self.update)
+                active=Agent(root,self.update,background=True)
             else:
                 if not self.current:
                     if self.provider=="codex":
@@ -1232,6 +1234,8 @@ class Tasks:
         try:
             try:
                 result=active.ask(cmd,images=images or None)
+            except SessionBusy:
+                raise Notice(BUSY_SESSION) from None
             except RuntimeError:
                 if self.cancelled:
                     raise Notice("任务已停止。请检查已经完成的文件改动。")
