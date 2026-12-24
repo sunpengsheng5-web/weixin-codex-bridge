@@ -28,19 +28,27 @@ class _Bot:
         self._stop = threading.Event()
         self._since = int(time.time() * 1000)
 
-    def _accept(self, event, receive):
+    def _private_text(self, event):
         try:
             sender, mid, stamp, text = self._parse(event)
             stamp = int(stamp)
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             return
         now = int(time.time() * 1000)
-        if (sender != self._owner or not isinstance(mid, str) or not mid.strip()
+        if (not isinstance(sender, str) or not sender.strip() or not isinstance(mid, str) or not mid.strip()
                 or not isinstance(text, str) or not text.strip()
                 or not max(self._since, now - 120_000) <= stamp <= now + 30_000):
             return
+        return sender, mid, stamp, text.strip()
+
+    def _accept(self, event, receive):
+        message = self._private_text(event)
+        if not message or message[0] != self._owner:
+            return
+        sender, mid, stamp, text = message
+        now = int(time.time() * 1000)
         self._seen = {k: v for k, v in self._seen.items() if v >= now - 120_000}
-        if mid not in self._seen and receive(sender, mid, text.strip()) is not False:
+        if mid not in self._seen and receive(sender, mid, text) is not False:
             self._seen[mid] = stamp
 
     def send(self, text):
@@ -68,11 +76,13 @@ class _Bot:
             status("offline")
 
     async def _listen(self, stop, receive, status):
-        import websockets
-
         def deliver(event):
             if not stop.is_set():
                 self._accept(event, receive)
+        await self._events(stop, deliver, status)
+
+    async def _events(self, stop, deliver, status):
+        import websockets
 
         # Both SDKs' default entry points run forever. Own this thread's loop,
         # use bounded HTTP requests and delegate framing/ACKs to the pinned SDKs.

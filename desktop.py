@@ -1,9 +1,9 @@
 """Native Windows workbench. All UI mutation runs on the Tk thread."""
 from collections import deque
-import ctypes as ct
 from datetime import datetime
 import os
 from pathlib import Path
+import queue
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, font
@@ -11,34 +11,39 @@ from tkinter import filedialog, messagebox, ttk, font
 from PIL import Image, ImageTk
 from channel_hub import LABELS, FIELDS, STATES
 
-BASE="#191b20"
-PANEL="#21242a"
-SURFACE="#282b33"
-BORDER="#373b45"
-TEXT="#eff1f6"
-DIM="#abb1bf"
-MUTED="#89909f"
-ACCENT="#9dacff"
-PRIMARY="#4b5de0"
-GREEN="#53d79b"
-AMBER="#f6bd72"
-RED="#ff858f"
-LOG="#14161b"
+from windows_theme import palette, repaint, system_dark, title_bar
+
+theme=palette(system_dark())
 FONT="Microsoft YaHei UI"
 SYMBOL="Segoe MDL2 Assets"
 ASSETS=Path(__file__).resolve().parent/"assets"
 AGENTS={"codex":"Codex","claude":"Claude Code","deepseek":"DeepSeek"}
 TAB_NAMES=("运行日志","任务队列","会话","定时任务","任务记录")
-COLORS={"微信":GREEN,"项目":ACCENT,"任务":"#78c9f6","定时":"#d4a6ff","系统":DIM,"异常":RED}
 
 
-def dark_title(root):
-    try:
-        hwnd=ct.windll.user32.GetParent(root.winfo_id())
-        flag=ct.c_int(1)
-        ct.windll.dwmapi.DwmSetWindowAttribute(hwnd,20,ct.byref(flag),4)
-    except (AttributeError,OSError):
-        pass
+class Panel(tk.Canvas):
+    """A scalable Tk surface. Its children remain native controls."""
+    def __init__(self,ui,parent,fill=None,edge=None,radius=8,**kw):
+        super().__init__(parent,bg=parent.cget("bg"),bd=0,highlightthickness=0,
+                         width=1,height=1,**kw)
+        self.radius=ui.u(radius)
+        self.edge=edge or theme.BORDER
+        self.inside=tk.Frame(self,bg=fill or theme.PANEL)
+        margin=max(1,self.radius//3)
+        self.inside.place(x=margin,y=margin,relwidth=1,relheight=1,width=-2*margin,height=-2*margin)
+        self.bind("<Configure>",self.draw)
+
+    def theme_changed(self,mapping):
+        self.edge=mapping.get(self.edge,self.edge)
+        self.draw()
+
+    def draw(self,event=None):
+        self.delete("all")
+        x,y,r=self.winfo_width()-1,self.winfo_height()-1,self.radius
+        if min(x,y)<2*r:
+            return
+        self.create_polygon(r,0,x-r,0,x,0,x,r,x,y-r,x,y,x-r,y,r,y,0,y,0,y-r,0,r,0,0,
+                            smooth=True,fill=self.inside.cget("bg"),outline=self.edge)
 
 
 class Button(tk.Canvas):
@@ -65,6 +70,10 @@ class Button(tk.Canvas):
         if self.enabled:
             self.cmd()
 
+    def theme_changed(self,mapping):
+        self.bg=self.master.cget("bg")
+        self.draw()
+
     def hover(self,yes):
         self.over=yes
         self.draw()
@@ -78,12 +87,14 @@ class Button(tk.Canvas):
     def draw(self):
         u=self.ui.u
         self.delete("all")
-        x,y,r=self.px-1,self.py-1,u(5)
+        x,y,r=self.px-1,self.py-1,u(4)
         over=self.over and self.enabled
-        fill=("#6575ed" if over else PRIMARY) if self.primary else (
-            "#363b47" if over else (self.bg if self.flat else SURFACE))
-        edge=fill if self.primary or self.flat else ("#65708a" if over else "#424651")
-        fg=("#fff" if self.primary else TEXT) if self.enabled else "#747a87"
+        fill=(theme.PRESSED if over else theme.PRIMARY) if self.primary else (
+            theme.HOVER if over else (self.bg if self.flat else theme.SURFACE))
+        if not self.enabled:
+            fill=self.bg if self.flat else theme.SURFACE
+        edge=fill if self.primary or self.flat else theme.EDGE
+        fg=(theme.ON if self.primary else theme.TEXT) if self.enabled else theme.FAINT
         self.create_polygon(r,0,x-r,0,x,0,x,r,x,y-r,x,y,x-r,y,r,y,0,y,0,y-r,0,r,0,0,
                             smooth=True,fill=fill,outline=edge,width=1)
         if self.icon:
@@ -110,136 +121,162 @@ class Workbench:
         self.last_sync=0
         self.next_refresh=0
         self.last_stage=None
-        self.root.configure(bg=BASE)
+        self.root.configure(bg=theme.BASE)
         self.root.minsize(u(762),u(491))
         self.root.resizable(True,True)
-        dark_title(self.root)
+        title_bar(self.root,theme.dark)
         try:
             self.root.iconbitmap(str(ASSETS/"weiqiao.ico"))
         except tk.TclError:
             pass
         self.style()
-        bar=self.row(self.root,BASE,38)
-        tk.Frame(bar,bg=BASE,width=u(16)).pack(side="left")
-        self.menus={}
+        bar=self.row(self.root,theme.LOG,52)
+        self.brand=self.icon("weiqiao.ico",28)
+        tk.Label(bar,image=self.brand,bg=theme.LOG,bd=0).pack(side="left",padx=(u(19),u(9)))
+        self.label(bar,"微桥",theme.TEXT,17,True).pack(side="left")
+        tk.Frame(bar,bg=theme.BORDER,width=1,height=u(18)).pack(side="left",padx=u(15))
         self.menu_btns={}
         for name,key in (("文件","F"),("项目","P"),("任务","T"),("视图","V"),("帮助","H")):
-            label=self.label(bar,name+"("+key+")",DIM,13)
-            label.pack(side="left",ipadx=u(10),fill="y")
-            label.bind("<Enter>",lambda e:e.widget.configure(bg=SURFACE,fg=TEXT))
-            label.bind("<Leave>",lambda e:e.widget.configure(bg=BASE,fg=DIM))
+            label=self.label(bar,name,theme.DIM,13)
+            label.pack(side="left",ipadx=u(11),ipady=u(6))
+            label.bind("<Enter>",lambda e:e.widget.configure(bg=theme.SURFACE,fg=theme.TEXT))
+            label.bind("<Leave>",lambda e:e.widget.configure(bg=theme.LOG,fg=theme.DIM))
             label.bind("<Button-1>",lambda e,k=key:self.menu(k))
             self.root.bind("<Alt-"+key.lower()+">",lambda e,k=key:self.menu(k))
             self.menu_btns[key]=label
-        self.device=self.label(bar,os.environ.get("COMPUTERNAME","Windows"),DIM,12)
-        self.device.pack(side="right",padx=(u(6),u(17)))
-        self.label(bar,"\ue7f4",DIM,14,face=SYMBOL).pack(side="right")
+        self.hide=Button(self,bar,"后台运行",window.hide,"\ue921",h=30)
+        self.hide.pack(side="right",padx=(u(20),u(18)))
+        self.device=self.label(bar,os.environ.get("COMPUTERNAME","Windows")[:18],theme.DIM,12)
+        self.device.pack(side="right",padx=(u(7),0))
+        self.label(bar,"\ue7f4",theme.DIM,14,face=SYMBOL).pack(side="right")
         self.rule(self.root)
-        self.channels=self.row(self.root,PANEL,78)
+
+        strip=Panel(self,self.root)
+        strip.configure(height=u(72))
+        strip.pack(fill="x",padx=u(18),pady=u(12))
+        self.channels=strip.inside
+        self.channel_tiles={}
         for idx,(key,name) in enumerate(LABELS.items()):
             self.channels.grid_columnconfigure(idx,weight=1,uniform="channel")
-            cell=tk.Frame(self.channels,bg=PANEL,cursor="hand2",takefocus=True)
-            cell.grid(row=0,column=idx,sticky="nsew",padx=u(3),pady=u(7))
+            tile=Panel(self,self.channels,edge=theme.PANEL,cursor="hand2",takefocus=True)
+            self.channel_tiles[key]=tile
+            tile.grid(row=0,column=idx,sticky="nsew",padx=u(2),pady=u(3))
+            cell=tile.inside
             cell.grid_columnconfigure(1,weight=1)
             cell.grid_rowconfigure((0,1),weight=1)
-            path=ASSETS/"channels"/(key+(".ico" if key=="feishu" else ".png"))
-            try:
-                with Image.open(path) as im:
-                    self.icons[key]=ImageTk.PhotoImage(im.resize((u(30),u(30)),Image.Resampling.LANCZOS),master=self.root)
-            except OSError:
-                pass
-            icon=tk.Label(cell,image=self.icons.get(key),text=name[:1],fg=ACCENT,bg=PANEL,bd=0)
-            icon.grid(row=0,column=0,rowspan=2,padx=(u(15),u(10)))
-            self.label(cell,name,TEXT,14,True).grid(row=0,column=1,sticky="sw")
-            self.labels[key]=self.label(cell,"未接入",MUTED,11)
-            self.labels[key].grid(row=1,column=1,sticky="nw",pady=(u(2),0))
-            for widget in (cell,*cell.winfo_children()):
+            self.icons[key]=self.icon("channels/"+key+(".ico" if key=="feishu" else ".png"),29)
+            icon=tk.Label(cell,image=self.icons[key],text=name[:1],fg=theme.ACCENT,bg=theme.PANEL,bd=0)
+            icon.grid(row=0,column=0,rowspan=2,padx=(u(10),u(8)))
+            self.label(cell,name,theme.TEXT,13,True).grid(row=0,column=1,sticky="sw")
+            self.labels[key]=self.label(cell,"未接入",theme.MUTED,11)
+            self.labels[key].grid(row=1,column=1,sticky="nw",pady=(u(3),0))
+            for widget in (tile,cell,*cell.winfo_children()):
                 widget.bind("<Button-1>",lambda e,k=key:self.channel(k))
-                widget.bind("<Return>",lambda e,k=key:self.channel(k))
-                for event,bg in (("<Enter>",SURFACE),("<Leave>",PANEL),("<FocusIn>",SURFACE),("<FocusOut>",PANEL)):
-                    widget.bind(event,lambda e,c=cell,b=bg:self.tint(c,b))
+                for event in ("<Return>","<space>"):
+                    widget.bind(event,lambda e,k=key:self.channel(k))
+                for event,over in (("<Enter>",True),("<Leave>",False),("<FocusIn>",True),("<FocusOut>",False)):
+                    widget.bind(event,lambda e,k=key,v=over:self.highlight_channel(k,v))
         self.channels.grid_rowconfigure(0,weight=1)
-        self.rule(self.root)
-        # One workspace shared by all connected private channels.
-        workspace=self.row(self.root,BASE,93)
-        folder=tk.Canvas(workspace,bg=BASE,bd=0,highlightthickness=0,width=u(29),height=u(26))
-        folder.pack(side="left",padx=(u(19),u(13)))
-        folder.create_polygon(*[u(n) for n in (1,3,11,3,14,6,27,6,27,23,1,23)],
-                              fill="#34466e",outline="#91aeff",width=u(1.5),joinstyle="round")
-        folder.create_line(u(1),u(9),u(27),u(9),fill="#91aeff",width=u(1.5))
-        self.choose=Button(self,workspace,"切换项目",self.projects,"\ue8ab",True)
-        self.choose.pack(side="right",padx=(u(8),u(18)))
-        self.fresh=Button(self,workspace,"新会话",self.new_session,"\ue710")
-        self.fresh.pack(side="right",padx=(u(12),0))
-        self.agent_button=Button(self,workspace,"Codex  ▾",self.agents,w=122)
+
+        summary=Panel(self,self.root)
+        summary.configure(height=u(122))
+        summary.pack(fill="x",padx=u(18))
+        workspace=self.row(summary.inside,theme.PANEL,72)
+        folder=tk.Canvas(workspace,bg=theme.PANEL,bd=0,highlightthickness=0,width=u(35),height=u(32),cursor="hand2")
+        folder.pack(side="left",padx=(u(17),u(13)))
+        folder.create_polygon(*[u(n) for n in (1,4,3,2,14,2,18,6,32,6,34,8,34,28,1,28)],fill="#e69b26")
+        folder.create_rectangle(u(4),u(8),u(31),u(16),fill="#fff7df",outline="")
+        folder.create_polygon(*[u(n) for n in (1,11,34,11,34,28,32,30,3,30,1,28)],fill="#ffcf55")
+        folder.bind("<Button-1>",lambda e:self.open_dir())
+        self.choose=Button(self,workspace,"切换项目",self.projects,"\ue8ab",True,h=34)
+        self.choose.pack(side="right",padx=(u(9),u(14)))
+        self.fresh=Button(self,workspace,"新会话",self.new_session,"\ue710",h=34)
+        self.fresh.pack(side="right",padx=(u(9),0))
+        self.agent_button=Button(self,workspace,"Codex  ▾",self.agents,w=122,h=34)
         self.agent_button.pack(side="right")
-        project=tk.Frame(workspace,bg=BASE)
-        project.pack(side="left",expand=True,fill="x",padx=(0,u(9)))
-        self.name=self.label(project,"—",TEXT,18,True)
+        project=tk.Frame(workspace,bg=theme.PANEL)
+        project.pack(side="left",expand=True,fill="x",padx=(0,u(12)))
+        self.name=self.label(project,"—",theme.TEXT,18,True)
         self.name.pack(anchor="w",fill="x")
-        self.path=self.label(project,"",DIM,12)
+        self.path=self.label(project,"",theme.DIM,12)
         self.path.pack(anchor="w",fill="x",pady=(u(3),0))
         self.path.configure(cursor="hand2")
         self.path.bind("<Button-1>",lambda e:self.open_dir())
         self.path.bind("<Button-3>",lambda e:self.copy(self.snapshot.get("root","")))
         self.path.bind("<Configure>",lambda e:self.render_path())
-        tools=self.row(self.root,PANEL,50)
-        self.run_dot=self.label(tools,"●",MUTED,11)
-        self.run_dot.pack(side="left",padx=(u(20),u(7)))
-        self.run=self.label(tools,"等待连接",TEXT,13,True)
-        self.run.pack(side="left",padx=(0,u(20)))
+        tk.Frame(summary.inside,bg=theme.BORDER,height=1).pack(fill="x",padx=u(14))
+        tools=tk.Frame(summary.inside,bg=theme.PANEL)
+        tools.pack(expand=True,fill="both")
+        self.run_dot=self.label(tools,"●",theme.MUTED,12)
+        self.run_dot.pack(side="left",padx=(u(17),u(7)))
+        self.run=self.label(tools,"等待连接",theme.TEXT,13,True)
+        self.run.pack(side="left",padx=(0,u(19)))
+        self.stop=Button(self,tools,"停止任务",self.stop_task,"\ue71a",h=28,flat=True)
+        self.stop.pack(side="right",padx=(u(4),u(14)))
+        self.stop.enable(False)
         self.metrics=[]
         for title in ("排队","今日任务","已回复"):
-            tk.Frame(tools,bg=BORDER,width=1,height=u(15)).pack(side="left")
-            name=self.label(tools,title,DIM,12)
-            name.pack(side="left",padx=(u(12),u(6)))
-            val=self.label(tools,"0",TEXT,14,True,face="Segoe UI")
-            val.pack(side="left",padx=(0,u(13)))
+            tk.Frame(tools,bg=theme.BORDER,width=1,height=u(14)).pack(side="left")
+            name=self.label(tools,title,theme.DIM,12)
+            name.pack(side="left",padx=(u(14),u(7)))
+            val=self.label(tools,"0",theme.TEXT,14,True,face="Segoe UI")
+            val.pack(side="left",padx=(0,u(15)))
             if title=="今日任务":
-                name.config(text="今日任务 ▾",fg=ACCENT)
+                name.config(text="今日任务 ▾",fg=theme.ACCENT)
                 for control in (name,val):
                     control.config(cursor="hand2")
                     control.bind("<Button-1>",lambda e:self.usage())
             self.metrics.append(val)
-        self.hide=Button(self,tools,"后台运行",window.hide,"\ue921",h=30)
-        self.hide.pack(side="right",padx=(u(9),u(18)))
-        self.stop=Button(self,tools,"停止任务",self.stop_task,"\ue71a",h=30)
-        self.stop.pack(side="right")
-        self.stop.enable(False)
-        self.status_bar=self.row(self.root,PANEL,32,side="bottom")
-        self.status=self.label(self.status_bar,"正在连接微信",DIM,12)
-        self.status.pack(side="left",padx=u(17))
-        self.connection_time=self.label(self.status_bar,"",DIM,11)
-        self.connection_time.pack(side="right",padx=u(17))
-        self.thread=self.label(self.status_bar,"",MUTED,11)
+        self.status_bar=self.row(self.root,theme.BASE,34,side="bottom")
+        self.status=self.label(self.status_bar,"正在连接微信",theme.DIM,12)
+        self.status.pack(side="left",padx=u(20))
+        self.connection_time=self.label(self.status_bar,"",theme.MUTED,11)
+        self.connection_time.pack(side="right",padx=u(20))
+        self.thread=self.label(self.status_bar,"",theme.MUTED,11)
         self.thread.pack(side="right")
-        self.rule(self.root,side="bottom")
-        self.toolbar=self.row(self.root,BASE,49)
+
+        lower=tk.Frame(self.root,bg=theme.BASE)
+        lower.pack(fill="both",expand=True,padx=u(18),pady=(u(13),0))
+        rail=tk.Frame(lower,width=u(140),bg=theme.BASE)
+        rail.pack_propagate(False)
+        rail.pack(side="left",fill="y",padx=(0,u(12)))
         self.tabs=[]
+        self.markers=[]
+        glyphs=("\ue9d5","\ue8fd","\ue8bd","\ue823","\ue81c")
         for i,title in enumerate(TAB_NAMES):
-            tab=tk.Frame(self.toolbar,bg=BASE,cursor="hand2")
-            tab.pack(side="left",padx=(u(18 if i==0 else 10),u(9)),fill="y")
-            line=tk.Frame(tab,height=u(2),bg=BASE)
-            line.pack(side="bottom",fill="x")
-            lbl=self.label(tab,title,DIM,13)
-            lbl.pack(expand=True)
-            for widget in (tab,lbl,line):
-                widget.bind("<Button-1>",lambda e,n=i:self.show_tab(n))
-            self.tabs.append((lbl,line))
-        self.options=tk.Frame(self.toolbar,bg=BASE)
-        self.options.pack(side="right",padx=(u(6),u(12)))
+            tab=Panel(self,rail,fill=theme.BASE,edge=theme.BASE,radius=5,cursor="hand2",takefocus=True)
+            tab.configure(height=u(37))
+            tab.pack(pady=(0,u(3)),fill="x")
+            marker=tk.Frame(tab.inside,bg=theme.ACCENT,width=u(3),height=u(16))
+            self.markers.append(marker)
+            glyph=self.label(tab.inside,glyphs[i],theme.DIM,15,face=SYMBOL)
+            glyph.pack(side="left",padx=(u(15),u(12)))
+            lbl=self.label(tab.inside,title,theme.DIM,13)
+            lbl.pack(side="left")
+            for widget in (tab,tab.inside,marker,lbl,glyph):
+                for key in ("<Button-1>","<Return>","<space>"):
+                    widget.bind(key,lambda e,n=i:self.show_tab(n))
+                for event,on in (("<Enter>",True),("<Leave>",False),("<FocusIn>",True),("<FocusOut>",False)):
+                    widget.bind(event,lambda e,n=i,v=on:self.paint_tab(n,v))
+            self.tabs.append((tab,lbl,glyph))
+        rail.bind("<Configure>",self.fit_rail,add=True)
+        content=Panel(self,lower,fill=theme.LOG)
+        content.pack(fill="both",expand=True)
+        self.toolbar=self.row(content.inside,theme.LOG,51)
+        self.tab_title=self.label(self.toolbar,"",theme.TEXT,15,True)
+        self.tab_title.pack(side="left",padx=u(16))
+        self.options=tk.Frame(self.toolbar,bg=theme.LOG)
+        self.options.pack(side="right",padx=(u(4),u(9)))
         self.search=tk.StringVar()
         self.search.trace_add("write",self.filter)
-        self.rule(self.root)
-        self.body=tk.Frame(self.root,bg=LOG)
+        self.rule(content.inside)
+        self.body=tk.Frame(content.inside,bg=theme.LOG)
         self.body.pack(fill="both",expand=True)
-        self.log=tk.Text(self.body,bg=LOG,fg=TEXT,bd=0,highlightthickness=0,wrap="none",state="disabled",
-                         padx=u(17),pady=u(10),spacing1=u(4),spacing3=u(4),cursor="xterm",
-                         insertbackground=TEXT,selectbackground="#3b4c76",font=self.f(13),
-                         tabs=(u(93),u(154)))
-        self.log.tag_configure("time",foreground=MUTED,font=self.f(13,face="Consolas"))
-        for name,color in COLORS.items():
-            self.log.tag_configure(name,foreground=color)
+        self.log=tk.Text(self.body,bg=theme.LOG,fg=theme.TEXT,bd=0,highlightthickness=0,wrap="none",state="disabled",
+                         padx=u(16),pady=u(8),spacing1=u(5),spacing3=u(5),cursor="xterm",
+                         insertbackground=theme.TEXT,selectbackground=theme.PRIMARY,selectforeground=theme.ON,font=self.f(13),
+                         tabs=(u(90),u(156)))
+        self.log_styles()
         self.table=ttk.Treeview(self.body,show="headings",selectmode="browse")
         self.table.bind("<Double-1>",lambda e:self.row_action())
         self.table.bind("<Return>",lambda e:self.row_action())
@@ -247,11 +284,11 @@ class Workbench:
         self.horizontal=ttk.Scrollbar(self.body,orient="horizontal",command=self.log.xview)
         self.log.configure(xscrollcommand=self.hscroll,yscrollcommand=lambda a,b:self.vscroll(self.log,a,b))
         self.table.configure(yscrollcommand=lambda a,b:self.vscroll(self.table,a,b))
-        self.empty=self.label(self.body,"",MUTED,13)
-        self.sign=tk.Frame(self.root,bg=BASE)
-        self.scan=self.label(self.sign,"",TEXT,17,True)
+        self.empty=self.label(self.body,"",theme.MUTED,13)
+        self.sign=tk.Frame(self.root,bg=theme.BASE)
+        self.scan=self.label(self.sign,"",theme.TEXT,17,True)
         self.scan.pack(pady=(u(14),u(10)))
-        self.qr=self.label(self.sign,"",DIM,13)
+        self.qr=self.label(self.sign,"",theme.DIM,13)
         self.qr.pack(pady=u(8))
         self.retry=Button(self,self.sign,"重新连接",lambda:self.w.start(self.w.stage!="error"),primary=True)
         self.show_tab(0)
@@ -263,11 +300,51 @@ class Workbench:
         self.event("系统","托盘已就绪" if self.w.tray.registered else "系统托盘不可用")
         self.refresh()
 
+    def log_styles(self):
+        self.log.tag_configure("time",foreground=theme.MUTED,font=self.f(13,face="Consolas"))
+        colors={"微信":theme.GREEN,"项目":theme.ACCENT,"任务":theme.ACCENT,"定时":theme.PURPLE,"系统":theme.DIM,"异常":theme.RED}
+        for name,color in colors.items():
+            self.log.tag_configure(name,foreground=color)
+
+    def icon(self,filename,size):
+        try:
+            with Image.open(ASSETS/filename) as im:
+                pixels=self.u(size)
+                img=im.convert("RGBA").resize((pixels,pixels),Image.Resampling.LANCZOS)
+                return ImageTk.PhotoImage(img,master=self.root)
+        except OSError:
+            return None
+
+    def fit_rail(self,event):
+        height=min(self.u(39),max(1,(event.height-self.u(17))//len(self.tabs)))
+        for tab,_,_ in self.tabs:
+            tab.configure(height=height)
+
+    def paint_tab(self,index,over=False):
+        tab,label,glyph=self.tabs[index]
+        active=index==self.tab
+        tab.edge=theme.SELECT if active else theme.HOVER if over else theme.BASE
+        self.tint(tab.inside,tab.edge)
+        tab.draw()
+        if active:
+            self.markers[index].configure(bg=theme.PRIMARY)
+            self.markers[index].place(x=0,rely=.5,anchor="w")
+        else:
+            self.markers[index].place_forget()
+        label.config(fg=theme.TEXT if active or over else theme.DIM,font=self.f(13,active))
+        glyph.config(fg=theme.ACCENT if active else theme.DIM)
+
+    def highlight_channel(self,key,over):
+        tile=self.channel_tiles[key]
+        tile.edge=theme.HOVER if over else theme.PANEL
+        self.tint(tile.inside,theme.HOVER if over else theme.PANEL)
+        tile.draw()
+
     def f(self,size,bold=False,face=FONT):
         return (face,-self.u(size),"bold" if bold else "normal")
 
-    def label(self,parent,text,color=TEXT,size=13,bold=False,face=FONT):
-        return tk.Label(parent,text=text,bg=parent.cget("bg"),fg=color,font=self.f(size,bold,face),
+    def label(self,parent,text,color=None,size=13,bold=False,face=FONT):
+        return tk.Label(parent,text=text,bg=parent.cget("bg"),fg=color or theme.TEXT,font=self.f(size,bold,face),
                         anchor="w",bd=0,padx=0,pady=0)
 
     def row(self,parent,color,height,side="top"):
@@ -278,7 +355,7 @@ class Workbench:
         return frame
 
     def rule(self,parent,side="top"):
-        tk.Frame(parent,bg=BORDER,height=1).pack(side=side,fill="x")
+        tk.Frame(parent,bg=theme.BORDER,height=1).pack(side=side,fill="x")
 
     @staticmethod
     def tint(cell,bg):
@@ -288,15 +365,16 @@ class Workbench:
     def style(self):
         st=ttk.Style(self.root)
         st.theme_use("clam")
-        st.configure("Treeview",background=LOG,fieldbackground=LOG,foreground=TEXT,borderwidth=0,
-                     rowheight=self.u(34),font=self.f(13),lightcolor=LOG,darkcolor=LOG)
-        st.configure("Treeview.Heading",background=PANEL,foreground=DIM,borderwidth=0,
-                     lightcolor=PANEL,darkcolor=PANEL,relief="flat",font=self.f(12),padding=self.u(6))
-        st.map("Treeview",background=[("selected","#35416a")],foreground=[("selected","white")])
-        st.map("Treeview.Heading",background=[("active",SURFACE)])
+        st.layout("Treeview",[("Treeview.treearea",{"sticky":"nswe"})])
+        st.configure("Treeview",background=theme.LOG,fieldbackground=theme.LOG,foreground=theme.TEXT,borderwidth=0,
+                     rowheight=self.u(34),font=self.f(13),lightcolor=theme.LOG,darkcolor=theme.LOG)
+        st.configure("Treeview.Heading",background=theme.PANEL,foreground=theme.DIM,borderwidth=0,
+                     lightcolor=theme.PANEL,darkcolor=theme.PANEL,relief="flat",font=self.f(12),padding=self.u(6))
+        st.map("Treeview",background=[("selected",theme.SELECT)],foreground=[("selected",theme.TEXT)])
+        st.map("Treeview.Heading",background=[("active",theme.SURFACE)])
         for style in ("Vertical.TScrollbar","Horizontal.TScrollbar"):
-            st.configure(style,gripcount=0,troughcolor=LOG,background=BORDER,bordercolor=LOG,
-                         lightcolor=BORDER,darkcolor=BORDER,arrowcolor=DIM,arrowsize=self.u(12))
+            st.configure(style,gripcount=0,troughcolor=theme.LOG,background=theme.BORDER,bordercolor=theme.LOG,
+                         lightcolor=theme.BORDER,darkcolor=theme.BORDER,arrowcolor=theme.DIM,arrowsize=self.u(12))
 
     def vscroll(self,widget,a,b):
         if not widget.winfo_manager():
@@ -361,10 +439,9 @@ class Workbench:
         self.tab=index
         self.page=1
         self.last_rows=None
-        for lbl,line in self.tabs:
-            active=(lbl is self.tabs[index][0])
-            lbl.configure(fg=TEXT if active else DIM,font=self.f(13,active))
-            line.configure(bg=ACCENT if active else BASE)
+        self.tab_title.configure(text=TAB_NAMES[index])
+        for i in range(len(self.tabs)):
+            self.paint_tab(i)
         self.table.pack_forget()
         self.log.pack_forget()
         self.horizontal.pack_forget()
@@ -374,10 +451,10 @@ class Workbench:
             item.destroy()
         u=self.u
         if index in (0,2,4):
-            search=tk.Frame(self.options,bg=SURFACE,highlightbackground=BORDER,highlightthickness=1)
+            search=tk.Frame(self.options,bg=theme.SURFACE,highlightbackground=theme.BORDER,highlightthickness=1)
             search.pack(side="left",padx=u(5))
-            self.label(search,"\ue721",DIM,13,face=SYMBOL).pack(side="left",padx=u(8))
-            self.find=tk.Entry(search,bd=0,width=10 if index==2 else 14,bg=SURFACE,fg=TEXT,insertbackground=TEXT,
+            self.label(search,"\ue721",theme.DIM,13,face=SYMBOL).pack(side="left",padx=u(8))
+            self.find=tk.Entry(search,bd=0,width=10 if index==2 else 15,bg=theme.SURFACE,fg=theme.TEXT,insertbackground=theme.TEXT,
                                font=self.f(12),textvariable=self.search)
             self.find.pack(side="left",pady=u(5))
             self.find.bind("<Return>",lambda e:self.filter())
@@ -512,9 +589,16 @@ class Workbench:
             self.fill_table()
 
     def sync(self,force=False):
+        global theme
         if not force and time.monotonic()<self.next_refresh:
             return
         self.next_refresh=time.monotonic()+.85
+        dark=system_dark()
+        if theme.dark!=dark:
+            theme=palette(dark)
+            repaint(self.root,dark)
+            self.style()
+            self.log_styles()
         chat=self.w.chat
         ok=bool(chat and not chat.stopped())
         snapshot=chat.desktop_snapshot() if ok else {}
@@ -539,14 +623,16 @@ class Workbench:
         elapsed=snapshot.get("elapsed",0)
         progress=snapshot.get("progress","空闲") if ok else "未连接"
         if busy:
-            progress=progress[:9]+f"  {elapsed//60:02}:{elapsed%60:02}"
+            progress={"正在调用已连接的工具":"正在调用工具",
+                      "正在修改工作目录内的文件":"正在修改文件"}.get(progress,progress)
+            progress=(progress if len(progress)<=12 else progress[:11]+"…")+f"  {elapsed//60:02}:{elapsed%60:02}"
         self.run.config(text=progress)
-        self.run_dot.config(fg=ACCENT if busy else GREEN if ok else MUTED)
+        self.run_dot.config(fg=theme.ACCENT if busy else theme.GREEN if ok else theme.MUTED)
         budget=snapshot.get("budget",{})
         total=str(budget.get("used",snapshot.get("calls",0)))
         if budget.get("limit"):
             total+="/"+str(budget["limit"])
-        self.metrics[1].config(fg=AMBER if budget.get("exhausted") else TEXT)
+        self.metrics[1].config(fg=theme.AMBER if budget.get("exhausted") else theme.TEXT)
         for label,value in zip(self.metrics,[snapshot.get("waiting",0),total,self.w.count]):
             label.config(text=value)
         hub=self.w.hub
@@ -558,20 +644,22 @@ class Workbench:
             joined=bound if key=="weixin" else detail.get("verified")
             state=("online" if online else "offline") if key=="weixin" else detail.get("state")
             msg="未接入"
-            color=MUTED
+            color=theme.MUTED
             if detail.get("validating"):
-                msg,color=("验证新账号" if joined else "验证中"),AMBER
+                msg,color=("验证新账号" if joined else "验证中"),theme.AMBER
             elif detail.get("rejected"):
-                msg,color=("换号失败",AMBER) if joined else ("验证失败",RED)
+                msg,color=("换号失败",theme.AMBER) if joined else ("验证失败",theme.RED)
             elif joined:
                 msg="●  已接入"
-                color=GREEN
+                color=theme.GREEN
                 if state!="online":
                     msg=STATES.get(state,"离线")
-                    color=AMBER
+                    color=theme.AMBER
             elif detail:
-                msg,color=("验证失败",RED) if state=="error" else ("连接中",AMBER)
-            lbl.config(text=msg,fg=color)
+                msg,color=("验证失败",theme.RED) if state=="error" else ("连接中",theme.AMBER)
+            if lbl.cget("text")!=msg or lbl.cget("fg")!=color:
+                lbl.config(text=msg,fg=color)
+                self.highlight_channel(key,False)
         stamp=self.w.last_poll
         count=int(online)+sum(v["state"]=="online" and v["verified"] for v in details.values())
         self.status.config(text=f"在线渠道  {count} / {len(LABELS)}    ·    "+(
@@ -595,12 +683,12 @@ class Workbench:
             self.event(*labels[name])
         self.last_stage=name
         if name in ("qr","scanned","expired","storage","error"):
-            self.sign.place(x=0,y=self.u(117),relwidth=1,relheight=1,height=-self.u(150))
+            self.sign.place(x=0,y=self.u(148),relwidth=1,relheight=1,height=-self.u(182))
             self.sign.lift()
             self.retry.pack_forget()
             if name=="qr":
                 from weixin import qr_image
-                size=min(self.u(240),max(126,self.root.winfo_height()-self.u(220)))
+                size=min(self.u(240),max(126,self.root.winfo_height()-self.u(254)))
                 self.scan.config(text="微信扫码登录")
                 self.photo=ImageTk.PhotoImage(qr_image(value,size),master=self.root)
                 self.qr.config(image=self.photo,text="")
@@ -619,8 +707,8 @@ class Workbench:
     def popup(self,parent,items):
         if hasattr(self,"active_menu"):
             self.active_menu.destroy()
-        menu=tk.Menu(self.root,tearoff=False,bg=SURFACE,fg=TEXT,font=self.f(13),
-                     activebackground=PRIMARY,activeforeground="white")
+        menu=tk.Menu(self.root,tearoff=False,bg=theme.SURFACE,fg=theme.TEXT,font=self.f(13),
+                     activebackground=theme.PRIMARY,activeforeground=theme.ON)
         self.active_menu=menu
         for item in items:
             if item is None:
@@ -732,19 +820,19 @@ class Workbench:
         u=self.u
         win,box=self.dialog("任务记录  #"+str(number),True)
         win.minsize(u(460),u(310))
-        title=self.label(box,item["title"] or "附件任务",TEXT,15,True)
+        title=self.label(box,item["title"] or "附件任务",theme.TEXT,15,True)
         title.config(wraplength=u(557),justify="left")
         title.pack(fill="x")
         meta=[item[k] for k in ("when","source","agent","status","delivery")]
         if "duration" in item:
             meta.append(str(item["duration"])+" 秒")
-        self.label(box,"   ·   ".join(meta),DIM,12).pack(fill="x",pady=(u(8),u(4)))
-        path=self.label(box,item["root"],ACCENT,12)
+        self.label(box,"   ·   ".join(meta),theme.DIM,12).pack(fill="x",pady=(u(8),u(4)))
+        path=self.label(box,item["root"],theme.ACCENT,12)
         path.config(cursor="hand2",wraplength=u(557),justify="left")
         path.pack(fill="x",pady=(0,u(12)))
         path.bind("<Button-1>",lambda _:self.copy(item["root"]))
         result=item["result"]
-        footer=tk.Frame(box,bg=PANEL)
+        footer=tk.Frame(box,bg=theme.PANEL)
         footer.pack(side="bottom",fill="x",pady=(u(13),0))
         def run(fn):
             if self.w.chat is not chat:
@@ -766,10 +854,10 @@ class Workbench:
         tokens=[f"{name} {usage[k]:,}" for k,name in
                 (("input_tokens","输入"),("output_tokens","输出")) if k in usage]
         if tokens:
-            self.label(footer,"   ".join(tokens)+" tokens",DIM,11).pack(side="left",fill="y")
-        body=tk.Text(box,bg=LOG,fg=TEXT,relief="flat",wrap="char",font=self.f(13),
+            self.label(footer,"   ".join(tokens)+" tokens",theme.DIM,11).pack(side="left",fill="y")
+        body=tk.Text(box,bg=theme.LOG,fg=theme.TEXT,relief="flat",wrap="char",font=self.f(13),
                      padx=u(12),pady=u(10),width=66,height=13,spacing3=u(4),
-                     selectbackground="#3b4c76",cursor="xterm",highlightthickness=0)
+                     selectbackground=theme.PRIMARY,selectforeground=theme.ON,cursor="xterm",highlightthickness=0)
         scroll=ttk.Scrollbar(box,orient="vertical",command=body.yview)
         body.pack(fill="both",expand=True)
         def scroll_changed(start,end):
@@ -791,25 +879,25 @@ class Workbench:
         budget=chat.desktop_snapshot()["budget"]
         u=self.u
         win,box=self.dialog("用量与限额")
-        self.label(box,f"今日模型任务    {budget['used']} 次",TEXT,16,True).pack(anchor="w")
+        self.label(box,f"今日模型任务    {budget['used']} 次",theme.TEXT,16,True).pack(anchor="w")
         line="     ".join(f"{name}  {budget['counts'].get(k,0)}" for k,name in AGENTS.items())
-        self.label(box,line,DIM,12).pack(anchor="w",pady=(u(6),u(18)))
+        self.label(box,line,theme.DIM,12).pack(anchor="w",pady=(u(6),u(18)))
         self.rule(box)
-        row=tk.Frame(box,bg=PANEL)
+        row=tk.Frame(box,bg=theme.PANEL)
         row.pack(fill="x",pady=(u(16),u(10)))
-        self.label(row,"每日任务上限    0 为不限",TEXT,13).pack(side="left")
-        limit=tk.Entry(row,bd=0,width=9,bg=LOG,fg=TEXT,insertbackground=TEXT,
+        self.label(row,"每日任务上限    0 为不限",theme.TEXT,13).pack(side="left")
+        limit=tk.Entry(row,bd=0,width=9,bg=theme.LOG,fg=theme.TEXT,insertbackground=theme.TEXT,
                        font=self.f(14),justify="center",highlightthickness=1,
-                       highlightbackground=BORDER,highlightcolor=ACCENT)
+                       highlightbackground=theme.BORDER,highlightcolor=theme.ACCENT)
         limit.insert(0,str(budget["limit"]))
         limit.pack(side="right",ipady=u(4),padx=(u(28),0))
         keep=tk.BooleanVar(win,value=budget["keep"])
-        tk.Checkbutton(box,text="保留最近 30 条任务记录",variable=keep,bg=PANEL,fg=TEXT,
-                       activebackground=PANEL,activeforeground=TEXT,selectcolor=LOG,
+        tk.Checkbutton(box,text="保留最近 30 条任务记录",variable=keep,bg=theme.PANEL,fg=theme.TEXT,
+                       activebackground=theme.PANEL,activeforeground=theme.TEXT,selectcolor=theme.LOG,
                        font=self.f(13),borderwidth=0,highlightthickness=0).pack(anchor="w")
-        self.label(box,"按任务启动次数统计，含失败和定时任务。",DIM,12).pack(anchor="w",pady=(u(10),u(16)))
+        self.label(box,"按任务启动次数统计，含失败和定时任务。",theme.DIM,12).pack(anchor="w",pady=(u(10),u(16)))
         self.rule(box)
-        footer=tk.Frame(box,bg=PANEL)
+        footer=tk.Frame(box,bg=theme.PANEL)
         footer.pack(fill="x",pady=(u(14),0))
         def save(*_):
             raw=limit.get().strip()
@@ -828,14 +916,14 @@ class Workbench:
         self.present(win,limit)
 
     def dialog(self,title,resizable=False):
-        win=tk.Toplevel(self.root,bg=PANEL)
+        win=tk.Toplevel(self.root,bg=theme.PANEL)
         win.withdraw()
         win.title(title)
         win.resizable(resizable,resizable)
         win.transient(self.root)
-        dark_title(win)
+        title_bar(win,theme.dark)
         u=self.u
-        box=tk.Frame(win,bg=PANEL,padx=u(22),pady=u(18))
+        box=tk.Frame(win,bg=theme.PANEL,padx=u(22),pady=u(18))
         box.pack(fill="both",expand=True)
         return win,box
 
@@ -854,16 +942,16 @@ class Workbench:
         u=self.u
         inputs={}
         for key,label in fields:
-            self.label(box,label,DIM,12).pack(anchor="w",pady=(u(5),u(3)))
-            entry=tk.Entry(box,width=39,relief="flat",bg=LOG,fg=TEXT,insertbackground=TEXT,
+            self.label(box,label,theme.DIM,12).pack(anchor="w",pady=(u(5),u(3)))
+            entry=tk.Entry(box,width=39,relief="flat",bg=theme.LOG,fg=theme.TEXT,insertbackground=theme.TEXT,
                            show="●" if key in ("token","app_secret","app_token","api_key") else "",
-                           font=self.f(14),highlightthickness=1,highlightcolor=ACCENT,highlightbackground=BORDER)
+                           font=self.f(14),highlightthickness=1,highlightcolor=theme.ACCENT,highlightbackground=theme.BORDER)
             entry.pack(fill="x",ipady=u(6),pady=(0,u(9)))
             inputs[key]=entry
         if note:
-            self.label(box,note,AMBER,12).pack(anchor="w",pady=(u(3),u(12)))
+            self.label(box,note,theme.AMBER,12).pack(anchor="w",pady=(u(3),u(12)))
         self.rule(box)
-        footer=tk.Frame(box,bg=PANEL)
+        footer=tk.Frame(box,bg=theme.PANEL)
         footer.pack(fill="x",pady=(u(14),0))
         def accept(*_):
             values={k:v.get().strip() for k,v in inputs.items()}
@@ -898,6 +986,131 @@ class Workbench:
             items.extend([None,("更换 DeepSeek 密钥…",secret)])
         self.popup(self.agent_button,items)
 
+    def scan_channel(self,kind,hub,save,manual):
+        from channel_auth import Registration
+        from weixin import qr_image
+
+        u=self.u
+        name=LABELS[kind]
+        win,box=self.dialog(name+" · 接入机器人")
+        header=self.row(box,theme.PANEL,36)
+        header.configure(width=u(326))
+        tk.Label(header,image=self.icons[kind],bg=theme.PANEL,bd=0).pack(side="left",padx=(0,u(10)))
+        title=self.label(header,name+"扫码接入",theme.TEXT,17,True)
+        title.pack(side="left")
+        timer=self.label(header,"",theme.MUTED,12,face="Consolas")
+        timer.pack(side="right")
+        area=self.row(box,theme.PANEL,246)
+        picture=self.label(area,"\ue895",theme.ACCENT,34,face=SYMBOL)
+        picture.place(relx=.5,rely=.5,anchor="center")
+        hint=self.label(box,"",theme.DIM,13)
+        hint.configure(anchor="center",justify="center",wraplength=u(318),height=2)
+        hint.pack(fill="x",pady=(0,u(14)))
+        self.rule(box)
+        footer=self.row(box,theme.PANEL,48,side="bottom")
+        job=None
+        candidate=None
+        until=0
+        approved=None
+        poll_id=None
+
+        def stop():
+            nonlocal job
+            if job:
+                job.stop.set()
+                job=None
+
+        def close(event):
+            nonlocal candidate,approved
+            if event.widget==win:
+                stop()
+                if poll_id:
+                    win.after_cancel(poll_id)
+                candidate=approved=None
+
+        def other():
+            win.destroy()
+            manual()
+
+        def button(label,command):
+            for child in footer.winfo_children():
+                child.destroy()
+            Button(self,footer,"手动配置",other,flat=True).pack(side="left",anchor="s")
+            action=Button(self,footer,label,command,primary=True,w=108)
+            action.pack(side="right",anchor="s")
+            Button(self,footer,"取消",win.destroy,flat=True).pack(side="right",anchor="s",padx=u(4))
+            return action
+
+        def message(icon,text,color=None,face=SYMBOL):
+            nonlocal until
+            until=0
+            timer.config(text="")
+            picture.config(image="",text=icon,bg=theme.PANEL,fg=color or theme.ACCENT,font=self.f(36,True,face))
+            picture.photo=None
+            hint.config(text=text)
+
+        def begin():
+            nonlocal job,approved
+            stop()
+            approved=None
+            message("\ue895","正在连接机器人…" if candidate else "正在获取二维码…")
+            title.config(text=name+("私聊配对" if candidate else "扫码接入"))
+            button("连接中",begin).enable(False)
+            job=Registration(kind)
+            job.start(candidate)
+
+        def accept():
+            if self.w.hub is hub and approved and save(approved):
+                win.destroy()
+
+        def poll():
+            nonlocal until,candidate,approved,poll_id
+            poll_id=None
+            if self.w.hub is not hub or hub.closed:
+                win.destroy()
+                return
+            try:
+                stage,value=job.events.get_nowait()
+            except queue.Empty:
+                stage=None
+            if stage=="qr":
+                url,until=value
+                try:
+                    picture.photo=ImageTk.PhotoImage(qr_image(url,u(208)),master=win)
+                    picture.config(image=picture.photo,text="",bg="white",padx=u(5),pady=u(5))
+                    hint.config(text="用"+name+"扫一扫，在手机上授权机器人")
+                except (ValueError,OverflowError,tk.TclError):
+                    job.stop.set()
+                    message("\ue783","二维码生成失败",theme.AMBER)
+                button("刷新二维码",begin)
+            elif stage=="pairing":
+                candidate=value
+                title.config(text=name+"私聊配对")
+                message("\ue895","已授权，正在连接机器人…")
+                button("连接中",begin).enable(False)
+            elif stage=="code":
+                code,deadline=value
+                message(code,"把这 6 位数字私聊发给刚授权的机器人",theme.TEXT,"Consolas")
+                until=deadline
+                button("更换配对码",begin)
+            elif stage=="confirm":
+                approved=value
+                title.config(text="确认接入"+name)
+                message("\ue73e","账号尾号 "+value["owner_id"][-4:]+" 将能操作本机项目和会话。\n仅允许你本人使用的账号。",theme.GREEN)
+                button("允许接入",accept)
+            elif stage=="error":
+                message("\ue783",value,theme.AMBER)
+                button("重新配对" if candidate else "重试",begin)
+            if until:
+                left=max(0,int(until-time.monotonic()+.99))
+                timer.config(text=f"{left//60:02d}:{left%60:02d}")
+            poll_id=win.after(200,poll)
+
+        win.bind("<Destroy>",close,add=True)
+        begin()
+        self.present(win,win)
+        poll_id=win.after(100,poll)
+
     def channel(self,kind):
         if kind=="weixin":
             if not self.w.running:
@@ -926,9 +1139,14 @@ class Workbench:
                 return False
             self.refresh()
             return True
-        def configure():
+        def manual():
             self.form(("切换账号 · " if connected else "接入 · ")+name,FIELDS[kind],save,"连接",
                       "仅填写本人的 ID。该账号可以操作当前项目和会话。")
+        def configure():
+            if kind in ("dingtalk","feishu"):
+                self.scan_channel(kind,hub,save,manual)
+            else:
+                manual()
         def remove():
             if self.confirm("断开 "+name+" 并移除本机凭据？"):
                 try:

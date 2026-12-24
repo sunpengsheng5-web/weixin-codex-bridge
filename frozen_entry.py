@@ -30,6 +30,8 @@ def _check():
             patch.object(subprocess, "Popen", forbidden):
         import resident
         import weixin
+        import desktop
+        from channel_auth import Registration
         import bridge
         import tasks
         import other_agents
@@ -73,7 +75,12 @@ def _check():
                 patch.object(resident, "startup_link", return_value=Path(temp) / "startup.lnk"):
             try:
                 window = weixin.Window(root)
-                assert len(window.ui.icons) == len(FIELDS) + 1
+                assert all(window.ui.icons.values()) and len(window.ui.icons) == len(FIELDS) + 1
+                assert Registration("feishu").events.empty() and Registration("dingtalk").events.empty()
+                for dark in (False, True):
+                    with patch.object(desktop, "system_dark", return_value=dark):
+                        window.ui.refresh()
+                        assert desktop.theme.dark == dark and root.cget("bg") == desktop.theme.BASE
                 image = ImageTk.PhotoImage(weixin.qr_image("offline", 160), master=root)
                 assert image.width() > 0 and root.state() == "withdrawn"
                 window.close()

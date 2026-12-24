@@ -14,7 +14,9 @@
 
 **[手动下载 v0.3.0 · Windows x64 便携版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)**　完整解压后运行 `Weiqiao.exe`。程序未签名，请核对 [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt)。智能体客户端和账号需单独准备。
 
-![微桥工作台示例数据](design/weiqiao/desktop.png)
+![微桥开发版工作台，使用演示数据](design/weiqiao/desktop.png)
+
+开发版跟随 Windows 应用模式切换[浅色](design/weiqiao/desktop-light.png)和深色界面，增加了[钉钉与飞书扫码接入](docs/channels-cn.md)。公开下载的 v0.3.0 仍使用原界面和手动配置。
 
 [发布说明](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/latest) · [任务记录](design/weiqiao/history.png) · [安全与隐私](SECURITY.md) · [报告问题](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues)
 
@@ -119,7 +121,7 @@
 | 入口 | 配置与范围 |
 | --- | --- |
 | 微信 | 主账号扫码，支持文字、附件、定时任务和文件交付 |
-| [钉钉与飞书](docs/channels-cn.md) | 应用机器人和本人 ID，支持文字私聊 |
+| [钉钉与飞书](docs/channels-cn.md) | 开发版可扫码授权机器人，保留手动配置，支持文字私聊 |
 | [Telegram、Discord 与 Slack](docs/channels-intl.md) | 机器人令牌和本人 ID，支持文字私聊 |
 | [Claude Code 与 DeepSeek](docs/agents.md) | 从项目旁的智能体选择器启用。各智能体独立记录目录和会话，切换后可切回。仅 Codex 支持原生历史会话列表和定时任务 |
 

@@ -58,7 +58,7 @@ class Window:
         sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
         self.scale=min(root.winfo_fpixels("1i")/96,(sw-24)/772,(sh-98)/501)
         self.u=lambda n:max(1,round(n*self.scale)) if n else 0
-        width,height=min(sw-40,self.u(952)),min(sh-100,self.u(618))
+        width,height=min(sw-40,self.u(1040)),min(sh-100,self.u(684))
         root.geometry(f"{width}x{height}+{(sw-width)//2}+{max(8,(sh-height-42)//2)}")
         self.stop,self.chat,self.hub=threading.Event(),None,None
         self.bound=ACCOUNT.exists()
