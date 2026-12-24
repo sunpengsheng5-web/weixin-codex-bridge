@@ -11,6 +11,10 @@ class SessionBusy(RuntimeError):
     """Another client obtained the writer after the catalog check."""
 
 
+class WorkspaceMismatch(ValueError):
+    """Codex did not constrain the session to the selected project."""
+
+
 _TOOLS = {
     "agentMessage": "agent_message",
     "commandExecution": "command_execution",
@@ -75,11 +79,13 @@ def _path(value):
 
 def _workspace(info, root):
     policy = info["sandbox"]
+    roots = info.get("runtimeWorkspaceRoots") or ()
     if (_path(info["cwd"]) != _path(root) or info["approvalPolicy"] != "never"
             or policy["type"] != "workspaceWrite"
+            or any(_path(p) != _path(root) for p in roots)
             or any(_path(p) != _path(root) for p in policy.get("writableRoots", ()))
             or not policy.get("excludeTmpdirEnvVar") or not policy.get("excludeSlashTmp")):
-        raise ValueError
+        raise WorkspaceMismatch
     return policy
 
 
@@ -100,19 +106,22 @@ def turn_events(proc, root, requested, text, images):
     """Never replay a failed turn or substitute a fresh thread on resume failure."""
     parts = _input(text, images)
     client = _Client(proc)
-    client.request("initialize", clientInfo={"name": "weiqiao", "version": "0.3.0"})
+    client.request("initialize", clientInfo={"name": "weiqiao", "version": "0.3.0"},
+                   capabilities={"experimentalApi": True})
     client.send({"method": "initialized"})
-    options = dict(cwd=str(root), sandbox="workspace-write", approvalPolicy="never")
+    # Desktop turns can persist an extra visualization directory. Replace the
+    # inherited roots before validation, without granting access to that folder.
+    options = dict(cwd=str(root), runtimeWorkspaceRoots=[str(root)], approvalPolicy="never")
     if requested:
-        info = client.request("thread/resume", threadId=requested, excludeTurns=True, **options)
+        info = client.request("thread/resume", threadId=requested, excludeTurns=True,
+                              sandbox="workspace-write", **options)
     else:
-        info = client.request("thread/start", **options)
+        info = client.request("thread/start", sandbox="workspace-write", **options)
     tid = str(UUID(info["thread"]["id"]))
     if requested and requested != tid:
         raise ValueError
     policy = _workspace(info, root)
-    started = client.request("turn/start", threadId=tid, input=parts, cwd=str(root),
-                             sandboxPolicy=policy, approvalPolicy="never")
+    started = client.request("turn/start", threadId=tid, input=parts, sandboxPolicy=policy, **options)
     turn = started["turn"]["id"]
     if not turn:
         raise ValueError

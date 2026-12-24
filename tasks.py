@@ -19,7 +19,7 @@ from media import Media, LIMIT
 from sessions import Catalog
 from project_picker import ProjectPicker, intent
 from codex_agent import Agent, ToolActivity, _PROGRESS
-from codex_session import SessionBusy
+from codex_session import SessionBusy, WorkspaceMismatch
 from schedule_jobs import Jobs
 from task_store import Journal, trigger
 from task_ledger import Ledger, NAMES, scope, usage_fields
@@ -1236,6 +1236,8 @@ class Tasks:
                 result=active.ask(cmd,images=images or None)
             except SessionBusy:
                 raise Notice(BUSY_SESSION) from None
+            except WorkspaceMismatch:
+                raise Notice("Codex 会话的目录或写入权限与当前项目不符，任务未启动。") from None
             except RuntimeError:
                 if self.cancelled:
                     raise Notice("任务已停止。请检查已经完成的文件改动。")

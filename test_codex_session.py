@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from codex_agent import Agent, _CONFIG, _server_command
-from codex_session import SessionBusy, turn_events
+from codex_session import SessionBusy, WorkspaceMismatch, turn_events
 from desktop import Workbench
 
 
@@ -76,6 +76,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual([m["method"] for m in req],
                          ["initialize", "initialized", "thread/start", "turn/start", "thread/name/set"])
         self.assertEqual(req[2]["params"]["sandbox"], "workspace-write")
+        self.assertEqual(req[2]["params"]["runtimeWorkspaceRoots"], [str(self.root)])
         self.assertEqual(req[3]["params"]["input"], [
             {"type": "localImage", "path": str(image)}, {"type": "text", "text": "任务\n下一行"}])
         self.assertEqual(req[3]["params"]["threadId"], self.thread)
@@ -97,6 +98,27 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(SessionBusy):
             self.read(response(1, {}), dict(id=2, error={"message": "already has an active writer"}), resume=True)
         self.assertEqual([m["method"] for m in self.requests()], ["initialize", "initialized", "thread/resume"])
+
+    def test_desktop_resume_replaces_inherited_visualization_root(self):
+        # The desktop persists visualization roots across client restarts.
+        roots = [str(self.root)]
+        info = dict(self.info, runtimeWorkspaceRoots=roots)
+        self.read(response(1, {}), response(2, info), response(3, dict(turn=dict(id="t"))),
+                  self.reply("完成"), self.complete(), resume=True)
+        init, _, resume, turn = self.requests()
+        self.assertIs(init["params"]["capabilities"]["experimentalApi"], True)
+        for request in (resume, turn):
+            self.assertEqual(request["params"]["runtimeWorkspaceRoots"], roots)
+            self.assertEqual(request["params"]["threadId"], self.thread)
+        self.assertEqual(turn["params"]["sandboxPolicy"]["writableRoots"], [])
+
+    def test_unexpected_runtime_root_still_blocks_the_task(self):
+        viz = str(self.root.parent / "visualizations" / self.thread)
+        for info in (dict(self.info, runtimeWorkspaceRoots=[str(self.root), viz]),
+                     dict(self.info, sandbox=dict(self.info["sandbox"], writableRoots=[viz]))):
+            with self.assertRaises(WorkspaceMismatch):
+                self.read(response(1, {}), response(2, info), resume=True)
+        self.assertNotIn("turn/start", [m["method"] for m in self.requests()])
 
     def test_reject_changed_id_directory_or_permissions_before_sending(self):
         for change in (dict(thread=dict(id=str(uuid4()))), dict(cwd=str(self.root.parent)),

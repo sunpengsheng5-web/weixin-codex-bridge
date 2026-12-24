@@ -13,7 +13,7 @@ import tomllib
 from typing import NamedTuple
 import uuid
 
-from codex_session import SessionBusy, turn_events
+from codex_session import SessionBusy, WorkspaceMismatch, turn_events
 
 
 _TIMEOUT = 1800
@@ -320,7 +320,7 @@ class Agent:
                 self.tool_activity = None
             try:
                 return self._run(text.strip() or "请分析这张图片。", images)
-            except SessionBusy:
+            except (SessionBusy, WorkspaceMismatch):
                 raise
             except Exception:
                 with self._lock:

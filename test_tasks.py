@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from uuid import UUID
 
 from bridge import Relay
+from codex_session import WorkspaceMismatch
 from tasks import Tasks
 
 
@@ -102,6 +103,13 @@ class TaskRelayTests(unittest.TestCase):
     def command(self, text):
         self.receive(text)
         self.process_next()
+
+    def test_workspace_error_explains_task_did_not_start(self):
+        with patch.object(FakeAgent, "answer", side_effect=WorkspaceMismatch("private details")):
+            self.command("继续上一项任务")
+        self.assertEqual(len(self.client.sent), 1)
+        self.assertIn("任务未启动", self.client.sent[0][2])
+        self.assertNotIn("private details", self.client.sent[0][2])
 
     def test_owner_context_and_deduplication(self):
         for fields in ({"from_user_id":"other"}, {"group_id":"room"}, {"message_type":2},
