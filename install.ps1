@@ -202,7 +202,19 @@ try {
         $staged = Join-Path $work 'Weiqiao'
         Assert-WeiqiaoFiles $staged
         Test-WeiqiaoPackage $staged $report
-        [IO.Directory]::Move($staged,$target)
+        # Windows can hold the staged directory briefly after self-test exits.
+        for ($attempt = 0; ; $attempt++) {
+            try {
+                [IO.Directory]::Move($staged,$target)
+                break
+            } catch {
+                $reason = $_.Exception.GetBaseException()
+                if ($attempt -ge 5 -or ($reason.HResult -band 0xffff) -notin 5,32 -or
+                    (Test-Path -LiteralPath $target)) { throw }
+                Start-Sleep -Milliseconds (100 -shl $attempt)
+                Assert-WeiqiaoFolder $staged
+            }
+        }
         Write-Output "INSTALLED 已安装 $exe"
     }
 } finally {
