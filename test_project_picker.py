@@ -73,7 +73,8 @@ class ProjectTests(unittest.TestCase):
                                   (self.chat.row,False,"已改变")):
             self.chat.catalog.latest_for_project.return_value=row
             self.chat.catalog.is_busy.return_value=busy
-            self.assertIn(fragment,self.command("接着上次的网站会话，检查构建"))
+            with patch("tasks.SESSION_WAIT",0):
+                self.assertIn(fragment,self.command("接着上次的网站会话，检查构建"))
             self.command("继续检查")
         target.rmdir()
         self.assertIn("不存在",self.command("回到网站项目，接着整理周报"))

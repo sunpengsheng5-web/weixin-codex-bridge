@@ -10,7 +10,8 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from codex_agent import Agent, _CONFIG, _server_command
-from codex_session import SessionBusy, WorkspaceMismatch, turn_events
+from codex_session import (SessionBusy, StartupInterrupted, TurnDisconnected, TurnFailed,
+                           WorkspaceMismatch, turn_events)
 from desktop import Workbench
 
 
@@ -127,6 +128,28 @@ class SessionTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.read(response(1, {}), response(2, dict(self.info, **change)), resume=True)
         self.assertNotIn("turn/start", [m["method"] for m in self.requests()])
+
+    def test_retry_boundary_is_before_the_first_turn_start_write(self):
+        for msg in ([], [response(1,{})], [response(1,{}),dict(id=2,error={"message":"database is locked"})]):
+            with self.assertRaises(StartupInterrupted):
+                self.read(*msg, resume=True)
+        self.assertNotIn("turn/start",[m["method"] for m in self.requests()])
+        for ack,expected in (([],None),([response(3,dict(turn=dict(id="t")))],"t")):
+            with self.assertRaises(TurnDisconnected) as exc:
+                self.read(response(1,{}),response(2,self.info),*ack,resume=True)
+            self.assertEqual(exc.exception.turn_id,expected)
+            self.assertEqual(exc.exception.thread_id,self.thread)
+
+    def test_final_failure_uses_allowlisted_reason_not_model_message(self):
+        for code,expected in (("unauthorized","登录"), ("usageLimitExceeded","用量"),
+                              ({"httpConnectionFailed":{"message":"private"}},"连接"),
+                              ("unknown-private","未完成")):
+            event = self.complete("failed")
+            event["params"]["turn"]["error"] = {"codexErrorInfo":code,"message":"private"}
+            with self.assertRaises(TurnFailed) as failed:
+                self.read(response(1,{}),response(2,self.info),response(3,dict(turn=dict(id="t"))),event)
+            self.assertIn(expected,str(failed.exception))
+            self.assertNotIn("private",str(failed.exception))
 
     def test_incomplete_and_failed_turns_do_not_deliver_partial_text(self):
         for end in ([], [self.complete("failed")], [self.complete("interrupted")]):

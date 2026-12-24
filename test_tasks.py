@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from uuid import UUID
 
 from bridge import Relay
-from codex_session import WorkspaceMismatch
+from codex_session import SessionBusy, StartupInterrupted, TurnDisconnected, WorkspaceMismatch
 from tasks import Tasks
 
 
@@ -31,7 +31,7 @@ class FakeClient:
         batch, self.batch = self.batch, []
         return "next", batch
 
-    def send(self, peer, context, text):
+    def send(self, peer, context, text, *, client_id=None):
         if peer != self.owner or not context:
             raise AssertionError("reply outside the synthetic owner's chat")
         self.sent.append((peer, context, text))
@@ -111,6 +111,77 @@ class TaskRelayTests(unittest.TestCase):
         self.assertIn("任务未启动", self.client.sent[0][2])
         self.assertNotIn("private details", self.client.sent[0][2])
 
+    @patch("tasks.SESSION_POLL", 0)
+    def test_released_writer_keeps_fifo_thread_and_one_reservation(self):
+        self.command("切换 "+THREAD)
+        self.receive("第一条")
+        self.receive("第二条")
+        self.catalog.is_busy.side_effect=[True,True,False,False]
+        self.process_next()
+        self.assertEqual(self.tasks.thread_id,THREAD)
+        self.assertEqual(self.tasks.ledger.budget()["used"],1)
+        self.process_next()
+        self.assertEqual([c.args[0] for c in self.tasks.current.ask.call_args_list],["第一条","第二条"])
+        self.assertEqual(self.tasks.thread_id,THREAD)
+
+    @patch("tasks.SESSION_POLL", 0)
+    def test_busy_wait_reports_status_can_stop_and_does_not_spend_budget(self):
+        self.command("切换 "+THREAD)
+        def busy(thread_id):
+            self.assertEqual(thread_id,THREAD)
+            if self.tasks.session_wait:
+                self.assertTrue(self.tasks.desktop_snapshot()["active"])
+                self.receive("进度")
+                self.assertIn("空闲后自动继续",self.client.sent[-1][2])
+                self.receive("停止")
+            return True
+        self.catalog.is_busy.side_effect=busy
+        self.command("先检查日报")
+        self.assertIn("取消等待",self.client.sent[-1][2])
+        self.assertEqual(sum("取消等待" in text for _,_,text in self.client.sent),1)
+        self.assertFalse(self.tasks.desktop_snapshot()["active"])
+        self.assertEqual(self.tasks.ledger.budget()["used"],0)
+        self.agent.assert_not_called()
+
+    @patch("tasks.SESSION_POLL", 0)
+    def test_moved_project_during_wait_blocks_execution(self):
+        self.command("切换 "+THREAD)
+        self.catalog.is_busy.side_effect=[True,False]
+        self.catalog.get.side_effect=lambda tid: dict(self.row,cwd=str(self.default))
+        self.command("检查当前项目")
+        self.assertIn("改变",self.client.sent[-1][2])
+        self.agent.assert_not_called()
+
+    @patch("tasks.SESSION_POLL", 0)
+    def test_writer_race_and_startup_retry_count_one_task_each(self):
+        self.command("切换 "+THREAD)
+        with patch.object(FakeAgent,"answer",side_effect=[
+                SessionBusy(), "一", StartupInterrupted(), "二",
+                StartupInterrupted(), StartupInterrupted()]):
+            self.command("一号任务")
+            self.command("二号任务")
+            self.command("三号任务")
+        self.assertEqual([r[2] for r in self.client.sent[-3:-1]],["一","二"])
+        self.assertIn("未启动",self.client.sent[-1][2])
+        self.assertEqual(self.tasks.current.ask.call_count,6)
+        self.assertEqual(self.tasks.ledger.budget()["used"],3)
+        self.assertEqual(self.tasks.thread_id,THREAD)
+
+    def test_disconnect_recovers_only_confirmed_result_without_replay(self):
+        self.command("切换 "+THREAD)
+        self.catalog.completed_reply.side_effect=["找回的结果",None]
+        with patch.object(FakeAgent,"answer",side_effect=[
+                TurnDisconnected(THREAD,FRESH), TurnDisconnected(THREAD,FRESH),
+                TurnDisconnected(THREAD),TurnDisconnected(FRESH,THREAD)]):
+            self.command("第一条")
+            self.assertEqual(self.client.sent[-1][2],"找回的结果")
+            self.catalog.completed_reply.assert_called_once_with(THREAD,FRESH,self.project)
+            for text in ("第二条","第三条","第四条"):
+                self.command(text)
+                self.assertIn("未重复提交",self.client.sent[-1][2])
+        self.assertEqual(self.tasks.current.ask.call_count,4)
+        self.assertEqual(self.catalog.completed_reply.call_count,2)
+
     def test_owner_context_and_deduplication(self):
         for fields in ({"from_user_id":"other"}, {"group_id":"room"}, {"message_type":2},
                        {"context_token":""}, {"create_time_ms":1}):
@@ -160,7 +231,9 @@ class TaskRelayTests(unittest.TestCase):
         self.command("切换 1")
         self.assertEqual((self.tasks.root, self.tasks.thread_id), (self.project, THREAD))
         self.catalog.is_busy.return_value = True
-        self.command("接上次继续")
+        with patch("tasks.SESSION_WAIT",0):
+            self.command("接上次继续")
+        self.assertIn("等待超时", self.client.sent[-1][2])
         self.agent.assert_not_called()
         self.catalog.is_busy.return_value = False
         self.command("继续")
@@ -387,6 +460,40 @@ class TaskRelayTests(unittest.TestCase):
         self.assertEqual(len(self.client.sent),1)
         self.agent.assert_called_once()
 
+    def test_auto_delivery_reuses_only_failed_part_with_fresh_context(self):
+        calls=[]
+        def send(peer,ctx,text,*,client_id=None):
+            calls.append((ctx,text,client_id))
+            if len(calls)==2:
+                raise OSError()
+        with patch.object(self.client,"send",side_effect=send), patch.object(
+                FakeAgent,"answer",return_value="前"*1850+"尾"):
+            self.command("长任务")
+            self.tasks.tick()
+            self.assertEqual(len(calls),2)
+            self.tasks.context="fresh-context"
+            self.tasks.journal.by_state("outbox")[0]["retry_at"]=0
+            self.tasks.tick()
+            self.tasks.tick()
+        self.assertEqual([c[1] for c in calls],["前"*1850,"尾","尾"])
+        self.assertEqual(calls[-1][0],"fresh-context")
+        self.assertNotEqual(calls[0][2],calls[1][2])
+        self.assertEqual(calls[1][2],calls[2][2])
+        self.assertFalse(self.tasks.journal.by_state("outbox"))
+        self.assertEqual(self.tasks.current.ask.call_count,1)
+
+    @patch("tasks.TEXT_RETRY",(0,0,0))
+    def test_auto_retry_limit_keeps_manual_recovery(self):
+        with patch.object(self.client,"send",side_effect=OSError()) as failed:
+            self.command("报告")
+            for _ in range(8):
+                self.tasks.tick()
+            self.assertEqual(failed.call_count,4)
+        self.receive("补发结果")
+        self.tasks.tick()
+        self.assertEqual(self.client.sent[-1][2],"模拟结果")
+        self.assertEqual(self.tasks.current.ask.call_count,1)
+
     def test_recover_queued_switch_and_expired_attachment(self):
         self.receive("切换目录 "+str(self.project))
         self.receive("生成")
@@ -460,7 +567,7 @@ class TaskRelayTests(unittest.TestCase):
 
     def test_partial_delivery_only_retries_remaining_text(self):
         original=self.client.send
-        def send(peer,ctx,text):
+        def send(peer,ctx,text,*,client_id=None):
             if text=="尾":
                 raise OSError()
             original(peer,ctx,text)

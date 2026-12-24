@@ -213,6 +213,30 @@ class Catalog:
             pass
         return None
 
+    def completed_reply(self, thread_id, turn_id, root):
+        """Recover a dropped stream by exact IDs, never by latest message."""
+        if not isinstance(turn_id, str) or not _ID.fullmatch(turn_id):
+            return None
+        meta = self.get(thread_id)
+        if not meta or not meta["cwd"] or Path(meta["cwd"]) != root:
+            return None
+        try:
+            with self._db("thread_history") as db:
+                row = db.execute(
+                    "SELECT i.item_json FROM thread_turns t JOIN thread_items i "
+                    "ON i.thread_id=t.thread_id AND i.turn_id=t.turn_id AND i.item_id=t.final_agent_item_id "
+                    "WHERE t.thread_id=? AND t.turn_id=? AND t.status='completed' "
+                    "AND i.item_type='agentMessage' AND length(i.item_json)<1048576",
+                    (thread_id, turn_id)).fetchone()
+            item = json.loads(row[0]) if row else None
+            if (isinstance(item, dict) and item.get("type") == "agentMessage"
+                    and item.get("phase") in (None, "final_answer", "finalAnswer")
+                    and isinstance(item.get("text"), str)):
+                return item["text"].strip() or None
+        except _READ_ERRORS:
+            pass
+        return None
+
     def _legacy(self, ident, raw_path, limit):
         if not raw_path:
             return []

@@ -57,6 +57,26 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(self.cat.is_busy(ident(2)))
         self.assertIsNone(self.cat.is_busy(ident(3)))
 
+    def test_only_the_exact_completed_turn_can_be_recovered(self):
+        root=Path(r"D:\Example")
+        with closing(sqlite3.connect(self.history)) as db:
+            db.execute("ALTER TABLE thread_turns ADD COLUMN turn_id TEXT")
+            db.execute("ALTER TABLE thread_turns ADD COLUMN final_agent_item_id TEXT")
+            db.execute("ALTER TABLE thread_items ADD COLUMN turn_id TEXT")
+            db.execute("ALTER TABLE thread_items ADD COLUMN item_id TEXT")
+            for n,state,phase in ((10,"completed","final_answer"),(11,"failed","final_answer"),
+                                  (12,"completed","commentary"),(13,"inProgress","final_answer")):
+                db.execute("INSERT INTO thread_turns VALUES(?,?,?,?,?)",(ident(1),state,n,ident(n),"final"))
+                obj=json.dumps(dict(type="agentMessage",text="result "+str(n),phase=phase))
+                db.execute("INSERT INTO thread_items VALUES(?,?,?,?,?,?)",
+                           (ident(1),"agentMessage",obj,n,ident(n),"final"))
+            db.commit()
+        self.assertEqual(self.cat.completed_reply(ident(1),ident(10),root),"result 10")
+        for turn in (ident(11),ident(12),ident(13),ident(14),None):
+            self.assertIsNone(self.cat.completed_reply(ident(1),turn,root))
+        self.assertIsNone(self.cat.completed_reply(ident(2),ident(10),root))
+        self.assertIsNone(self.cat.completed_reply(ident(1),ident(10),root.parent))
+
     def test_only_visible_messages(self):
         self.seed([
             {"type":"userMessage","content":[{"type":"text","text":"hello"},

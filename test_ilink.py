@@ -114,6 +114,15 @@ class TestILink(unittest.TestCase):
             self.client.wait("id", self.stop, self.status)
         self.http.assert_not_called()
 
+    def test_retry_id_survives_context_change(self):
+        self.client.connect(ACCOUNT)
+        self.http.return_value=response({"ret":0})
+        for ctx in ("original","fresh"):
+            self.client.send("wx-user",ctx,"结果",client_id="weixin-codex-repeat")
+            msg=self.http.call_args.kwargs["json"]["msg"]
+            self.assertEqual(msg["client_id"],"weixin-codex-repeat")
+            self.assertEqual(msg["context_token"],ctx)
+
     def test_errors_and_redaction(self):
         self.client.connect(ACCOUNT)
         for key in ("errcode", "ret"):

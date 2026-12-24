@@ -19,13 +19,16 @@ from media import Media, LIMIT
 from sessions import Catalog
 from project_picker import ProjectPicker, intent
 from codex_agent import Agent, ToolActivity, _PROGRESS
-from codex_session import SessionBusy, WorkspaceMismatch
+from codex_session import SessionBusy, StartupInterrupted, TurnDisconnected, TurnFailed, WorkspaceMismatch
 from schedule_jobs import Jobs
 from task_store import Journal, trigger
 from task_ledger import Ledger, NAMES, scope, usage_fields
 
 PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
 BUSY_SESSION = "Codex 正占用该会话。请在电脑端切到其他对话，等会话释放后再试。"
+SESSION_WAIT = 30 * 60
+SESSION_POLL = 1.0
+TEXT_RETRY = (5, 20, 60)
 SESSION_SWITCH = ("切换","切换会话","继续会话","/resume")
 SESSION_COMMANDS = (*SESSION_SWITCH,"会话","会话列表","/sessions","搜索","/search","历史","/history")
 DEFAULT = Path.home() / "WeixinCodex-Workspace"
@@ -189,6 +192,8 @@ class Tasks:
         self.incoming=[]
         self.active_job=None
         self.active=None
+        self.session_wait=None
+        self.wait_route=None
         self.started=0
         self.calls=0
         self.progress="等待任务"
@@ -414,12 +419,14 @@ class Tasks:
         self.done.set()
         self.wake.set()
         with self.lock:
+            if self.session_wait:
+                self.session_wait.set()
             if self.active:
                 self.active.close()
             if self.current and self.active is not self.current:
                 self.current.close()
 
-    def reply(self, ctx, text):
+    def reply(self, ctx, text, *, client_id=None):
         if not ctx or self.stopped():
             return False
         try:
@@ -433,6 +440,8 @@ class Tasks:
                             if not hub or not hub.owns(ctx["route"]):
                                 return False
                             hub.send(ctx["route"],part)
+                        elif client_id:
+                            self.sender.send(self.peer,ctx,part,client_id=client_id)
                         else:
                             self.sender.send(self.peer,ctx,part)
             return True
@@ -443,6 +452,8 @@ class Tasks:
         return False
 
     def _live_progress(self):
+        if self.session_wait:
+            return "等待电脑端释放会话",None
         activity=getattr(self.active,"tool_activity",None)
         if self.cancelled:
             return "正在停止",None
@@ -464,6 +475,8 @@ class Tasks:
             last="刚刚" if gap<1 else f"{duration(gap)}前"
             count=f"工具已返回 {activity.completed} 次 · " if activity.completed else ""
             lines.append(f"{count}{last}更新")
+        elif self.session_wait:
+            lines.append("空闲后自动继续。")
         elif now-self.started>=60 and self.provider=="codex":
             lines.append("暂未收到工具进展。")
         return "\n".join(lines)
@@ -492,9 +505,10 @@ class Tasks:
         with self.lock:
             waiting=self.pending.qsize()
             unavailable=self.blocked or self.reselect
-            status=self._running_report(ctx) if self.active else (BLOCKED if unavailable else "空闲")
+            active=self.active or self.session_wait
+            status=self._running_report(ctx) if active else (BLOCKED if unavailable else "空闲")
             if brief:
-                if self.active:
+                if active:
                     return status+(f"\n另有 {waiting} 项排队。" if waiting else "")
                 if waiting:
                     return f"有 {waiting} 项排队，尚未开始。"
@@ -504,7 +518,9 @@ class Tasks:
             detail=""
             if interrupted:
                 detail+=f"\n{len(interrupted)} 条任务中断，可能已有改动。请检查后决定是否重新发送。"
-            if pending:
+            if pending and all(r.get("retry_at") for r in pending):
+                detail+=f"\n{len(pending)} 条结果正在自动补发。"
+            elif pending:
                 detail+=f"\n{len(pending)} 条待回传。若上下文已失效，请发送「补发结果」。"
             return (f"本机 {PROVIDERS[self.provider]} · {status}\n目录  {self.root}\n"
                     f"会话  {self.thread_id or '新会话'}\n排队  {waiting} 条{detail}")
@@ -529,7 +545,7 @@ class Tasks:
                     project=(path.name or path.drive) if path else "待选择"
                     preview=" ".join(self._safe_text(row["text"]).split()) or "微信附件"
                     rows.append((label,project,preview[:80]))
-            active=self.active is not None
+            active=self.active is not None or self.session_wait is not None
             return dict(root=str(self.root),thread=self.thread_id or "",
                         provider=self.provider,deepseek_key_set=bool(self._deepseek_key),
                         blocked=bool(self.blocked or self.reselect),active=active,
@@ -591,6 +607,9 @@ class Tasks:
     def desktop_stop(self):
         with self.lock:
             active=self.active
+            if self.session_wait:
+                self.session_wait.set()
+                return "已取消等待，任务未执行。"
             if active:
                 self.cancelled=True
                 active.cancel()
@@ -601,6 +620,8 @@ class Tasks:
     def desktop_clear(self):
         with self.lock:
             waiting=self.journal.by_state("waiting")
+            if self.session_wait and not self.active and not self.journal.by_state("running"):
+                self.session_wait.set()
             count=len(waiting)
             for row in waiting:
                 if row.get("switch"):
@@ -717,7 +738,12 @@ class Tasks:
                 self.reply(ctx,self.report(ctx,brief=cmd not in ("状态","/status")))
                 return
             if cmd in ("停止","取消任务","停止任务","/stop"):
-                self.reply(ctx,self.desktop_stop())
+                with self.lock:
+                    # The waiting row itself will acknowledge cancellation on its route.
+                    deferred=self.session_wait is not None and self.wait_route==route
+                    response=self.desktop_stop()
+                if not deferred:
+                    self.reply(ctx,response)
                 return
             if cmd in ("清空队列","/clearqueue"):
                 self.reply(ctx,self.desktop_clear())
@@ -749,7 +775,7 @@ class Tasks:
         if not self.enqueue(key,text,ctx,items,receipt=receipt):
             self.reply(ctx,BLOCKED if is_switch(text) else "已有 15 条消息排队，请稍后重发。")
             return
-        if self.active:
+        if self.active or self.session_wait:
             self.reply(ctx,"已排队。")
 
     def tick(self):
@@ -765,6 +791,10 @@ class Tasks:
                 self.flush_results(routes=routes)
             for key in selected:
                 self.flush_results(key,refresh_context=True)
+        with self.lock:
+            due=any(r.get("retry_at",float("inf"))<=time.time() for r in self.journal.by_state("outbox"))
+        if due:
+            self.flush_results(due_only=True)
         with self.lock:
             if self.stopped() or not self.online.is_set() or not self.context:
                 return
@@ -897,11 +927,13 @@ class Tasks:
             self.store()
         self.flush_results(key)
 
-    def flush_results(self,key=None,routes=None,refresh_context=False):
+    def flush_results(self,key=None,routes=None,refresh_context=False,due_only=False):
         with self.delivery_lock:
             with self.lock:
                 rows=self.journal.by_state("outbox")
             for row in rows:
+                if due_only and row.get("retry_at",float("inf"))>time.time():
+                    continue
                 if key and row["key"]!=key:
                     continue
                 if self.stopped() or not self.online.is_set():
@@ -916,10 +948,25 @@ class Tasks:
                     continue
                 parts=list(chunks(row["result"]))
                 for part in parts[row["offset"]:]:
-                    if not self.reply(ctx,part):
+                    # Reuse the same per-part client ID even after a reconnect or restart.
+                    ident=None
+                    if not isinstance(ctx,dict) and row["answer"]:
+                        seed=f"{self.owner_key}:{row['id']}:{row['offset']}"
+                        ident="weixin-codex-"+hashlib.sha256(seed.encode()).hexdigest()[:32]
+                    if not self.reply(ctx,part,client_id=ident):
+                        if ident and not self.stopped():
+                            with self.lock:
+                                count=row.get("text_retries",0)
+                                row.pop("retry_at",None)
+                                if count<len(TEXT_RETRY):
+                                    row["text_retries"]=count+1
+                                    row["retry_at"]=time.time()+TEXT_RETRY[count]
+                                self.store()
                         break
                     with self.lock:
                         row["offset"]+=1
+                        row.pop("retry_at",None)
+                        row.pop("text_retries",None)
                         self.store()
                 else:
                     with self.lock:
@@ -1012,14 +1059,49 @@ class Tasks:
             raise Notice("请先发「会话」或「搜索 关键词」，再用列表中的编号，或指定完整会话 ID。")
         return row
 
-    def resume_session(self,meta,selection,expected=None):
+    def wait_session(self,thread_id,root,ctx,*,raced=False):
+        """Wait at the FIFO head. Do not take the writer or change the target."""
+        if not raced and not self.catalog.is_busy(thread_id):
+            return
+        started=time.monotonic()
+        notified=False
+        with self.lock:
+            if self.stopped() or (self.active and self.cancelled):
+                raise Notice("任务已停止。")
+            if not self.active:
+                self.started=started
+            self.wait_route=route_of(ctx)
+            self.session_wait=stop=threading.Event()
+        try:
+            while True:
+                elapsed=time.monotonic()-started
+                if elapsed>=SESSION_WAIT:
+                    raise Notice("电脑端仍占用会话，等待超时。任务未执行。")
+                if elapsed>=3 and not notified:
+                    self.reply(ctx,"电脑端正在使用这个会话，空闲后自动继续。")
+                    notified=True
+                if stop.wait(min(SESSION_POLL,SESSION_WAIT-elapsed)) or self.stopped():
+                    raise Notice("已取消等待，任务未执行。")
+                if self.online.is_set() and not self.catalog.is_busy(thread_id):
+                    break
+            meta=self.catalog.get(thread_id)
+            if (not meta or meta["id"]!=thread_id or Path(meta["cwd"])!=root
+                    or local_path(str(root),self.default)!=root):
+                raise Notice("等待期间会话或项目已改变，任务未执行。")
+        finally:
+            with self.lock:
+                self.session_wait=None
+                self.wait_route=None
+        if stop.is_set():
+            raise Notice("已取消等待，任务未执行。")
+
+    def resume_session(self,meta,selection,expected=None,*,ctx):
         if not meta or not meta.get("cwd"):
             raise Notice("没有可接续的未归档会话，任务未执行。请先选择项目或会话。")
         root=local_path(meta["cwd"],self.root)
         if root!=Path(meta["cwd"]) or (expected is not None and root!=expected):
             raise Notice("会话目录已改变，任务未执行。请重新选择。")
-        if self.catalog.is_busy(meta["id"]):
-            raise Notice(BUSY_SESSION)
+        self.wait_session(meta["id"],root,ctx)
         self.change(root,selection,meta["id"])
         return root
 
@@ -1055,7 +1137,7 @@ class Tasks:
             if not arg:
                 raise Notice("请指定会话。")
             row=self.session(arg,ctx,receipt)
-            root=self.resume_session(row,selection)
+            root=self.resume_session(row,selection,ctx=ctx)
             raise Notice(f"已选择 {row['title'][:70]}\n{root}\n下一条消息将接续此会话。")
         if op in ("切换目录","切换项目","/cd"):
             if not arg:
@@ -1102,7 +1184,7 @@ class Tasks:
                     if self.provider!="codex":
                         raise Notice("请先切换到 Codex 再接续项目会话。任务未执行。")
                     meta=self.catalog.latest_for_project(root)
-                    self.resume_session(meta,row["id"],root)
+                    self.resume_session(meta,row["id"],root,ctx=ctx)
                     message=f"已接续 {root} 的会话「{meta['title'][:70]}」"
                 else:
                     self.change(root,row["id"])
@@ -1158,8 +1240,8 @@ class Tasks:
         root=local_path(str(expected),self.default)
         if root!=expected:
             raise Notice("原目录已改变，请重新指定目标。")
-        if not job and self.provider=="codex" and self.thread_id and self.catalog.is_busy(self.thread_id):
-            raise Notice(BUSY_SESSION)
+        if not job and self.provider=="codex" and self.thread_id:
+            self.wait_session(self.thread_id,root,ctx)
         use_incoming=not job and not isinstance(ctx,dict)
         if use_incoming and self.attachment_error:
             raise Notice("附件未收到，请重发附件，或发「新对话」放弃该附件。")
@@ -1233,11 +1315,11 @@ class Tasks:
             self.calls+=1
         try:
             try:
-                result=active.ask(cmd,images=images or None)
-            except SessionBusy:
-                raise Notice(BUSY_SESSION) from None
+                result=self.ask_agent(active,cmd,images,ctx,root,job)
             except WorkspaceMismatch:
                 raise Notice("Codex 会话的目录或写入权限与当前项目不符，任务未启动。") from None
+            except TurnFailed as exc:
+                raise Notice(str(exc)) from None
             except RuntimeError:
                 if self.cancelled:
                     raise Notice("任务已停止。请检查已经完成的文件改动。")
@@ -1277,6 +1359,37 @@ class Tasks:
             except OSError:
                 result+="\n交付目录无法读取，请检查本机文件。"
         return result
+
+    def ask_agent(self,active,cmd,images,ctx,root,job):
+        """Retry only a failed preflight. The ledger reservation is reused."""
+        for attempt in range(2):
+            try:
+                return active.ask(cmd,images=images or None)
+            except SessionBusy:
+                if attempt or job or not active.thread_id:
+                    raise Notice("电脑端仍占用该会话，任务未启动。") from None
+                self.wait_session(active.thread_id,root,ctx,raced=True)
+            except StartupInterrupted:
+                if attempt:
+                    raise Notice("本机 Codex 启动中断，自动重连未成功。任务未启动。") from None
+                self.update("正在重新连接 Codex")
+                self.done.wait(.5)
+            except TurnDisconnected as lost:
+                # Never guess from the latest message or repeat turn/start.
+                if lost.turn_id and lost.thread_id==active.thread_id and not self.cancelled:
+                    result=self.catalog.completed_reply(lost.thread_id,lost.turn_id,root)
+                    if result:
+                        return result
+                raise Notice("与 Codex 的连接中断，任务可能已执行。请在原会话查看结果，微桥未重复提交。") from None
+            with self.lock:
+                route=route_of(ctx)
+                if self.cancelled or self.stopped():
+                    raise Notice("任务已停止。")
+                if (not self.online.is_set() or (route and (not self.hub or not self.hub.owns(route)))
+                        or local_path(str(root),self.default)!=root or self.root!=root
+                        or active.thread_id!=self.thread_id):
+                    raise Notice("连接、目录或会话已改变，任务未启动。")
+                self.progress="执行中"
 
     def check_budget(self,job):
         if self.ledger.budget()["exhausted"]:

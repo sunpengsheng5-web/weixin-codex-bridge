@@ -197,18 +197,19 @@ class ILink:
             raise RuntimeError("仅可回复扫码用户的有效私聊。")
         return account
 
-    def _send_item(self, peer: str, context_token: str, item: dict) -> None:
+    def _send_item(self, peer: str, context_token: str, item: dict, *, client_id=None) -> None:
         account = self._reply_account(peer, context_token)
         msg = {
             "from_user_id": "", "to_user_id": peer,
-            "client_id": "weixin-codex-" + secrets.token_hex(16),
+            "client_id": client_id or "weixin-codex-" + secrets.token_hex(16),
             "message_type": 2, "message_state": 2,
             "context_token": context_token,
             "item_list": [item],
         }
         self._call(account["base_url"], "sendmessage", token=account["token"], data={"msg": msg})
 
-    def send(self, peer: str, context_token: str, text: str) -> None:
+    def send(self, peer: str, context_token: str, text: str, *, client_id=None) -> None:
         if not isinstance(text, str) or not text.strip():
             raise RuntimeError("回复内容不能为空。")
-        self._send_item(peer, context_token, {"type": 1, "text_item": {"text": text}})
+        self._send_item(peer, context_token, {"type": 1, "text_item": {"text": text}},
+                        client_id=client_id)
