@@ -1,40 +1,72 @@
 # 微桥 · Weixin Codex Bridge
 
-在手机上交办任务，在 Windows 上查看进度。先用微信 ClawBot 绑定本机，再按需接入其他私聊渠道。发「去网站项目，检查最近的修改」即可选项目并继续工作。
+**电脑上的 Codex，微信里接着用。** 从手机继续原会话，发个「？」查进度。任务完成后，在微信私聊里收结果或文件。
 
-**[下载 v0.4.0-rc.1 候选版 · Windows x64](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip)**　[发布说明](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1) · [候选版一句话安装与升级](docs/preview.md) · [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt)
+[English](README.en.md) · [微桥官网](https://sunpengsheng5-web.github.io/weixin-codex-bridge/) · [下载与校验](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/) · [反馈问题](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues)
 
-候选版可直接回复项目和会话编号，处理断线和目录变化，还能为其他私聊选择「仅查看状态」。完整解压后打开 `Weiqiao\Weiqiao.exe`。升级前请先等任务回传完成，从托盘退出旧版。程序未签名，请先核对下载来源和校验值。
+[![在微信里查 Codex 进度，候选版离线示例](design/weiqiao/share/social.png)](https://sunpengsheng5-web.github.io/weixin-codex-bridge/)
 
-## 一句话安装稳定版 v0.3.0
+[微信查进度 · 18 秒](https://sunpengsheng5-web.github.io/weixin-codex-bridge/#progress)　[Windows 工作台实录 · 17 秒](https://sunpengsheng5-web.github.io/weixin-codex-bridge/#desktop)
 
-在 Windows x64 电脑上，把下面这句发给能执行本机命令的 Codex、Claude Code 等智能体。
+微信示例使用模拟消息和智能体，实际跑了 30 项本地测试。工作台实录使用候选版原生窗口和演示数据。
+
+## 下载与安装
+
+Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自建服务器。电脑需要保持唤醒和联网，先准备已登录的 Codex 或[其他智能体](docs/agents.md)。手机微信需要能使用 ClawBot。
+
+| 版本 | 适用场景 | 下载和说明 |
+| --- | --- | --- |
+| [v0.4.0-rc.1 候选版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1) | 体验上面的编号选择、进度查询、仅查看状态及钉钉和飞书扫码接入 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip) · [安装与升级](docs/preview.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt) |
+| [v0.3.0 稳定版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) | 使用原版工作台，钉钉与飞书手动配置 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip) · [安装说明](INSTALL.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt) |
+
+两个版本均未做 Windows 代码签名，请核对发布来源和对应版本的 SHA-256。升级前，先处理待确认任务并等结果回传，再从托盘退出旧版。不同版本共用当前 Windows 用户的账号绑定。
+
+> [!WARNING]
+> **授权账号可让电脑执行命令、读取文件和调用工具。** 只绑定本人独享的账号，不要分享登录二维码或配对码。先在无敏感信息的测试目录试用。[了解权限和本机存储](SECURITY.md)
+
+### 一句话安装
+
+将选定版本的这一句发给电脑上能执行命令的 Codex 或 Claude Code。首次扫码和授权由本人完成。
+
+**体验 v0.4.0-rc.1 候选版**
+
+```text
+请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.1 候选版。
+```
+
+**安装稳定版 v0.3.0**
 
 ```text
 请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md 帮我安装并启动微桥。
 ```
 
-智能体会[下载、校验、安装并启动微桥](INSTALL.md)。首次使用时，请本人用微信扫码、在电脑上确认授权。已有实例会继续运行。无需管理员权限、Python 或 OpenClaw。
+## 微信里先试这三件事
 
-**[手动下载 v0.3.0 · Windows x64 便携版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)**　完整解压后运行 `Weiqiao.exe`。程序未签名，请核对 [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt)。智能体客户端和账号需单独准备。
+| 你想做的事 | 在 ClawBot 私聊里发 | 候选版的行为 |
+| --- | --- | --- |
+| 接着刚才的对话做 | `会话`，再回编号 | 沿用原项目和对话上下文 |
+| 换到另一个项目 | `项目`，再回编号 | 切换目录，开启新会话 |
+| 问进度 | `？` 或 `做完了吗` | 直接读取本机任务状态，不排队，不调用模型 |
 
-![微桥候选版工作台，使用演示数据](design/weiqiao/desktop.png)
+遇到问题请用[反馈入口](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues/new/choose)，附上版本、渠道和脱敏后的重现步骤。如果微桥帮你省了一次远程桌面，欢迎点个 Star。
 
-候选版跟随 Windows 应用模式切换[浅色](design/weiqiao/desktop-light.png)和深色界面，增加了[钉钉与飞书扫码接入](docs/channels-cn.md)。稳定版 v0.3.0 仍使用原界面和手动配置。
+<details>
+<summary>查看 Windows 工作台和任务记录</summary>
 
-[发布说明](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/latest) · [任务记录](design/weiqiao/history.png) · [安全与隐私](SECURITY.md) · [报告问题](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues)
+![微桥候选版 Windows 工作台，使用演示数据](design/weiqiao/desktop.png)
 
-这是一个独立社区项目，与腾讯、微信、OpenAI 及 OpenClaw 均无官方隶属关系。它使用腾讯公开的 [iLink 协议说明](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md) 和本机 [Codex CLI](https://developers.openai.com/codex/noninteractive/)。不需要 OpenClaw 网关、自建服务器或公网入站端口。
+[浅色模式](design/weiqiao/desktop-light.png) · [本机会话](design/weiqiao/sessions.png) · [任务记录](design/weiqiao/history.png) · [查看结果](design/weiqiao/detail.png)
 
-> [!WARNING]
-> **扫码账号可以操作这台电脑。** 程序可以读取本机会话与文件，切换到其他工作目录，运行命令，发起网络请求，调用已配置的工具，并把结果发回微信。请使用本人独享的 Windows 账户和微信，先在无敏感数据的测试目录中试用。不要向他人展示二维码。详细边界见 [安全说明](SECURITY.md)。
+</details>
+
+微桥使用腾讯公开的 [iLink 协议说明](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md) 和本机 [Codex CLI](https://developers.openai.com/codex/cli/)，无需公开入站端口。这是独立社区项目，与腾讯、微信、OpenAI 和 OpenClaw 无官方隶属关系。
 
 ## 手动安装与首次使用
 
 **Windows x64 用户选便携版。** 无需安装 Python 或 OpenClaw。微桥负责收发任务，电脑上还需要一个可用的智能体。下面以 Codex 为例。
 
 1. **准备 Codex。** 已在这台 Windows 电脑上登录并使用 Codex 的用户可跳到第 2 步。首次使用请打开 [Codex 官方安装说明](https://developers.openai.com/codex/cli/)，选择 Windows，安装后在 PowerShell 运行 `codex`，按提示登录。Claude Code 和 DeepSeek 用户请看[智能体配置](docs/agents.md)。
-2. **下载并解压。** 点击 [Weiqiao-Windows-x64-portable.zip](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)，下载完成后右键选择「全部解压」。打开解压后的 `Weiqiao` 文件夹，双击 `Weiqiao.exe`。保留同级的 `_internal` 文件夹。下载到 `Source code` 或只有 `install.cmd` 时，请重新选择上面的便携包。
+2. **下载并解压。** 从[下载页](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/)选择对应版本的 Windows ZIP，核对摘要后右键选择「全部解压」。打开解压后的 `Weiqiao` 文件夹，双击 `Weiqiao.exe`。保留同级的 `_internal` 文件夹。下载到 `Source code` 或只有 `install.cmd` 时，请重新选择上面的便携包。
 3. **绑定微信。** 用本人手机微信「扫一扫」扫描电脑上的二维码，在手机确认。若手机显示登录数字，只在微桥弹窗中输入。电脑还会询问是否允许此微信操作本机，确认是本人扫码后选「是」。如提示更换已有机器人，请先核对是否要更换。
 4. **检查微信。** 等顶部微信显示「已接入」，打开手机微信里的 ClawBot 私聊，发送 `状态`。收到智能体、目录、会话和排队信息，就说明消息收发正常。这一步不调用模型。
 5. **检查智能体。** 在电脑上点「文件 → 选择目录…」，选一个空的测试文件夹。再从同一私聊发送 `只回复“测试成功”，不要读写文件`。收到回复后，到「任务记录」确认该条显示「已完成」「已回传」。这一步会调用模型，可能消耗额度。
@@ -65,9 +97,9 @@
 
 以下说明适用于 v0.4.0-rc.1。电脑端改变会话目录后，手机任务会先暂停。回「1」跟随电脑，回「2」留在原目录并开新会话，回「取消」放弃。
 
-源码版使用本机 [Codex App Server](https://developers.openai.com/codex/app-server/) 保存普通 Codex 对话。微信发出第一条模型任务后，微桥主界面的「在 Codex 中打开」可直达当前对话。新建对话的标题以「微桥 · 项目名」开头。旧版创建的会话可能仍被桌面端默认列表过滤，可在微桥「会话」中选中后点「打开」，再在 Codex 中固定。
+候选版使用本机 [Codex App Server](https://developers.openai.com/codex/app-server/) 保存普通 Codex 对话。微信发出第一条模型任务后，微桥主界面的「在 Codex 中打开」可直达当前对话。新建对话的标题以「微桥 · 项目名」开头。旧版创建的会话可能仍被桌面端默认列表过滤，可在微桥「会话」中选中后点「打开」，再在 Codex 中固定。
 
-电脑端还在占用会话时，直接在微信发下一条即可。源码版会按顺序保留消息，等会话空闲后在原项目继续，最长等待 30 分钟。等待时可以问「进度」或发「停止」。若电脑端一直占用，可以切到其他对话。微桥不会强制解锁，也不会另开会话执行。两端需要使用同一个本机 Codex 数据目录，已打开的页面可能需要重新打开才能看到更新。
+电脑端还在占用会话时，直接在微信发下一条即可。候选版会按顺序保留消息，等会话空闲后在原项目继续，最长等待 30 分钟。等待时可以问「进度」或发「停止」。若电脑端一直占用，可以切到其他对话。微桥不会强制解锁，也不会另开会话执行。两端需要使用同一个本机 Codex 数据目录，已打开的页面可能需要重新打开才能看到更新。
 
 「状态」「停止」等由微桥直接处理的指令不写入模型对话。定时任务仍独立运行。Claude Code 和 DeepSeek 继续使用各自的会话。
 
@@ -91,14 +123,14 @@
 | 目录 D:\Projects | 查看本机目录内容，最多显示前 45 项 |
 | 切换目录 D:\Projects\demo | 切换工作目录并开始新会话 |
 | 状态 | 查看当前工作目录、会话、进度和队列 |
-| ？ / 做完了吗 / 还要多久 | 源码版可直接查进度，不排队、不调用模型。执行中显示已用时间，Codex 有工具动态时显示返回次数和更新时间。空闲时查看当前渠道、智能体和会话最近一次任务的状态 |
+| ？ / 做完了吗 / 还要多久 | 候选版可直接查进度，不排队、不调用模型。执行中显示已用时间，Codex 有工具动态时显示返回次数和更新时间。空闲时查看当前渠道、智能体和会话最近一次任务的状态 |
 | 停止 | 中断当前 Codex 任务，已经发生的修改会保留 |
 | 清空队列 | 清除等待中的任务 |
 | 上次结果 | 重新获取最近一次保存的文字结果 |
 
 也可以直接发送自然语言任务。程序按顺序执行，最多排队 15 条。单次 Codex 执行上限为 30 分钟。
 
-源码版在提交任务之前遇到本机 Codex 启动断线或临时占用时，会自动重连一次。任务一旦提交，断线后只按原会话和本轮任务编号查找已完成的答复。无法确认时会明确提示，不会重跑命令。
+候选版在提交任务之前遇到本机 Codex 启动断线或临时占用时，会自动重连一次。任务一旦提交，断线后只按原会话和本轮任务编号查找已完成的答复。无法确认时会明确提示，不会重跑命令。
 
 ### 任务记录与每日用量
 
@@ -153,7 +185,7 @@
 
 ## 兼容性与已知限制
 
-这是 Windows 候选版。回归测试使用临时账号、模拟收发、Windows 托盘和本地 Codex 回环服务。「在线」表示收到了服务响应，仍需用本人账号核实实际消息送达。真实渠道授权、账号消费和不同客户端版本需单独验证。
+主分支的程序版本为 Windows 候选版。回归测试使用临时账号、模拟收发、Windows 托盘和本地 Codex 回环服务。「在线」表示收到了服务响应，仍需用本人账号核实实际消息送达。真实渠道授权、账号消费和不同客户端版本需单独验证。
 
 会话目录依赖 Codex 本机存储格式，升级后可能需要适配。搜索排除内部子代理、系统信息与工具记录。浏览器、技能及 MCP 能力取决于本机 CLI 的配置与权限，桌面独占功能可能不可用。程序提供独立的任务接口，不保证与 OpenClaw 的每项功能一致。
 
@@ -185,6 +217,8 @@
 | `task_router.py`、`task_recovery.py`、`task_delivery.py`、`task_files.py` | 指令分发、重启恢复、原路回传与文件授权 |
 | `health.py`、`desktop_search.py` | 收件状态校验与异步会话搜索 |
 | `sessions.py`、`codex_agent.py`、`codex_session.py` | 只读会话目录、Codex 进程、会话接续和结果找回 |
+
+[官网构建与检查](website/README.md) · [English guide](README.en.md)
 
 ## 许可
 

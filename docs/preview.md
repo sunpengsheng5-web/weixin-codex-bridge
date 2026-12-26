@@ -2,6 +2,10 @@
 
 **[下载 Windows 便携包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip)**　[安装脚本](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/install-preview.ps1) · [校验清单](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt) · [构建信息](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/release.json) · [全部附件](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1)
 
+[中英文下载页](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/#preview) · [English guide](../README.en.md)
+
+Windows x64 ZIP 共 40,779,689 字节。SHA-256 为 `6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635`。只接受 v0.4.0-rc.1 对应的安装脚本和压缩包。
+
 从 v0.3.0 升级前，等当前任务结束并从托盘退出旧版。两版共用当前 Windows 用户的微信绑定。升级后新增的待确认任务、只读权限和文件授权需要新版识别，避免交替使用旧版。已有登录启动指向旧程序时，请先从旧版关闭登录启动，再从新版按需打开。
 
 ## 安装与检查

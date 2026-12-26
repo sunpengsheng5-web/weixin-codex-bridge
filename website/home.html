@@ -1,0 +1,88 @@
+<script type="application/ld+json">$schema</script>
+<section class="hero bound" aria-labelledby="heading">
+  <div class="lead">
+    <p class="kicker"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h7.5v7.5H0zm8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zm8.5 0H16V16H8.5z"/></svg>Windows x64 <span></span>[[MIT 开源|MIT licensed]]</p>
+    <h1 id="heading">[[电脑上的 Codex<br><em>微信里接着用</em>|Keep using Codex<br><em>from WeChat</em>]]</h1>
+    <p class="summary">[[从手机接续电脑上的对话，发个「？」查进度。任务完成后，结果直接回到微信私聊。|Pick up a session from your PC, send a task and check on it with a single question mark. Get the result in the same chat.]]</p>
+    <div class="buttons">
+      <a class="button primary" href="${download}#preview"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>[[下载候选版|Get the preview]]</a>
+      <button class="button copy" type="button" data-copy="$preview_prompt" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>[[复制安装指令|Copy install prompt]]</button>
+    </div>
+    <p class="version">$preview <span>·</span> [[需电脑在线，已登录 Codex|Requires an online PC with Codex]]</p>
+    <a class="more" href="${download}#stable">[[下载稳定版|Get stable]] $stable <span aria-hidden="true">→</span></a>
+  </div>
+  <div class="stage">
+    <div class="constellation" aria-hidden="true"></div>
+    <div class="device">
+      <div class="device-title"><img src="${base}assets/weiqiao.svg" width="22" height="22" alt="">[[微桥|Weiqiao]]<div aria-hidden="true">−　 □　 ×</div></div>
+      <div class="project">
+        <svg width="31" height="26" viewBox="0 0 31 26" aria-hidden="true"><path d="M1 4Q1 2 3 2H12L16 5H28Q30 5 30 7V22Q30 24 28 24H3Q1 24 1 22Z" fill="#e89916"/><rect x="3" y="6" width="22" height="12" rx="2" fill="#fffcf5"/><path d="M1 10H13L17 7H30V22Q30 24 28 24H3Q1 24 1 22Z" fill="#ffca46"/></svg>
+        <strong>Studio Web</strong><span>Codex</span>
+      </div>
+      <div class="work"><i></i>[[正在运行本机命令|Running a command]]</div>
+    </div>
+    <div class="wire" aria-hidden="true"><i></i></div>
+    <div class="phone">
+      <div class="chat-name"><img src="${base}assets/weixin.png" width="24" height="24" alt="">[[微信私聊|WeChat]] <small>[[交互示例|Example]]</small></div>
+      <p class="outgoing">[[帮我跑一下测试|Run the tests for me]]</p>
+      <p class="outgoing ask">？</p>
+      <p class="incoming">[[任务 #1 正在执行本机命令。|Task #1 is running a command.]]</p>
+      <p class="incoming answer"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="#14865e"/><path d="m4.8 9 3 3 5.3-6" stroke="#fff" stroke-width="1.8" fill="none"/></svg>[[30 项测试全部通过。|All 30 tests passed.]]</p>
+    </div>
+    <a class="play" href="${base}assets/wechat-progress.mp4" id="progress" data-film="progress"><svg class="ic" aria-hidden="true"><use href="#play-icon"/></svg>[[看 18 秒演示|Watch 18s demo]]</a>
+  </div>
+</section>
+<div class="channel-band">
+  <div class="bound channels" role="group" aria-label="[[支持的私聊渠道|Direct message channels]]">
+    <a href="$guide"><img src="${base}assets/weixin.png" alt="">[[微信|WeChat]]</a>
+    <a href="$repo/blob/main/docs/channels-cn.md"><img src="${base}assets/dingtalk.png" alt="">[[钉钉|DingTalk]]</a>
+    <a href="$repo/blob/main/docs/channels-cn.md"><img src="${base}assets/feishu.ico" alt="">[[飞书|Feishu]]</a>
+    <a href="$repo/blob/main/docs/channels-intl.md#telegram"><img src="${base}assets/telegram.png" alt="">Telegram</a>
+    <a href="$repo/blob/main/docs/channels-intl.md#discord"><img src="${base}assets/discord.png" alt="">Discord</a>
+    <a href="$repo/blob/main/docs/channels-intl.md#slack"><img src="${base}assets/slack.png" alt="">Slack</a>
+  </div>
+</div>
+<section class="bound tour" id="workbench">
+  <div>
+    <h2>[[在手机上继续，<br>在电脑上核对。|Start on your phone.<br>Check on your PC.]]</h2>
+    <div class="examples">
+      <a href="#session" data-example="session"><strong>[[接着之前的对话|Resume a session]]</strong><p>[[发「会话」，回个编号，继续原来的项目。|Send 会话 and reply with a number to return to a previous project and its conversation.]]</p></a>
+      <a href="#check" data-example="check"><strong>[[只查进度，不排队|Check progress without queuing]]</strong><p>[[单独发「？」或「好了吗」，微桥直接查本机状态，不再调用一次模型。|Send just “?” for a local status check. This adds no task or model call.]]</p></a>
+      <a href="#history" data-example="history"><strong>[[找回上次结果|Recover a result]]</strong><p>[[发「上次结果」取回已保存的回复，或从电脑上的任务记录补发。无需重跑。|Send 上次结果 for a saved reply, or resend a pending result from the desktop history without rerunning the task.]]</p></a>
+    </div>
+    <div class="walkthrough">
+      <a class="more" href="${base}assets/workbench.mp4" id="desktop" data-film="desktop"><svg class="ic" aria-hidden="true"><use href="#play-icon"/></svg>[[工作台实录 · 17 秒|Watch desktop demo · 17s]]</a>
+      <a class="more" href="$guide">[[使用文档|Guide]] →</a>
+    </div>
+  </div>
+  <div class="gallery">
+    <figure id="session">
+      <a href="${base}assets/sessions.png" data-zoom><img width="772" height="510" alt="[[微桥会话列表|Weiqiao session list in Chinese]]" src="${base}assets/sessions.png" loading="lazy"></a>
+      <figcaption>[[候选版 · 本机会话列表，演示数据|Preview · Local sessions with sample data]]</figcaption>
+    </figure>
+    <figure id="check">
+      <a href="${base}assets/desktop.png" data-zoom>
+        <picture><source media="(prefers-color-scheme:light)" srcset="${base}assets/desktop-light.png"><img width="1040" height="684" alt="[[连接状态和运行日志|Connection status and activity log in Chinese]]" src="${base}assets/desktop.png" loading="lazy"></picture>
+      </a>
+      <figcaption>[[候选版 · 跟随 Windows 深浅色，演示数据|Preview · Follows the Windows theme, with sample data]]</figcaption>
+    </figure>
+    <figure id="history">
+      <a href="${base}assets/history.png" data-zoom><img width="952" height="618" alt="[[可搜索的任务记录|Searchable task history in Chinese]]" src="${base}assets/history.png" loading="lazy"></a>
+      <figcaption>[[候选版 · 任务记录，演示数据|Preview · History with sample data]]</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="bound details" id="faq">
+  <h2>[[常见问题|Before you start]]</h2>
+  <div>
+    <details open><summary>[[手机和电脑各需要什么？|What do I need?]]</summary><p>[[手机需有可用的微信 ClawBot。Windows x64 电脑需保持唤醒、联网，并已配置好智能体。便携版已带运行环境，无需安装 Python、OpenClaw 或自建服务器。|Use a WeChat account with ClawBot access. Your Windows x64 PC must stay awake and online with an agent configured. The portable build includes its runtime. No separate Python install, OpenClaw or server is needed.]]</p></details>
+    <details><summary>[[还能用哪些智能体？|Can I use Claude Code or DeepSeek?]]</summary><p>[[可在工作台切换到 Claude Code 或通过 Claude Code 接入 DeepSeek。两者仅处理文字和受限文件操作，不能执行终端命令。不同智能体的会话独立。|You can select Claude Code or use DeepSeek via Claude Code. Both accept text and limited file operations without a shell. Each agent has separate sessions.]] <a href="$repo/blob/main/docs/agents.md">[[配置说明|Agent setup (中文)]]</a></p></details>
+    <details><summary>[[钉钉、飞书能共用同一个会话吗？|Can other chats share a session?]]</summary><p>[[先绑定本人微信。候选版里，可将本人其他私聊设为「共用会话」或「仅查看状态」。共用会话的账号能操作本机项目并接触前文，结果只回到发起任务的私聊。|Pair your own WeChat account first. The preview lets you give a second private chat full shared-session access or status-only access. Shared chats can read context and operate on projects. Replies return to the originating chat.]]</p></details>
+    <details><summary>[[扫码后，谁能操作我的电脑？|Who gets access to my PC?]]</summary><p>[[授权的微信及共用会话的账号可以读取文件并通过 Codex 执行命令。消息与文件可能由所选平台和模型服务处理。只绑定本人账号，先用空测试目录。|Your authorized WeChat and shared-session accounts can read files and run commands through Codex. Selected messaging platforms and model providers may process content. Use only your own accounts and start in an empty test folder.]] <a href="$security">[[权限说明|Read about permissions]]</a></p></details>
+  </div>
+</section>
+<dialog id="viewer" aria-labelledby="caption">
+  <form method="dialog"><button aria-label="[[关闭预览|Close preview]]">×</button></form>
+  <div id="media"></div>
+  <p id="caption"></p>
+</dialog>

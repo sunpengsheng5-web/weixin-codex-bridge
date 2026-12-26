@@ -1,0 +1,20 @@
+<article class="package" id="$key">
+  <h2>$label <span>$version</span></h2>
+  <p>$feature</p>
+  <div class="buttons">
+    <a class="button primary package-link" href="$file"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>[[下载 ZIP|Download ZIP]] · $size</a>
+    <button class="button copy" type="button" data-copy="$prompt" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>[[复制安装指令|Copy install prompt]]</button>
+  </div>
+  <div class="checks">
+    <a href="$repo/releases/tag/$version">[[发布说明|Release notes]] ↗</a>
+    <a href="$docs">[[安装说明|Install guide (中文)]] ↗</a>
+    <a href="$sums">[[校验清单|Checksums]] ↗</a>
+  </div>
+  <details>
+    <summary>[[查看安装指令和 SHA-256|View install prompt and SHA-256]]</summary>
+    <p>[[交给能在这台电脑上操作的智能体，扫码和授权由本人完成。|Use an agent that can run commands on this PC. Handle sign-in and authorization yourself.]]</p>
+    <code class="prompt">$prompt</code>
+    <div class="hash"><span>SHA-256</span><button class="copy" type="button" data-copy="$sha" hidden>[[复制校验值|Copy checksum]]</button></div>
+    <code class="digest">$sha</code>
+  </details>
+</article>

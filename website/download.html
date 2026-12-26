@@ -1,0 +1,23 @@
+<section class="bound getting">
+  <h1>[[下载微桥|Download Weiqiao]]</h1>
+  <p class="summary">[[Windows x64 便携版。选好版本后，可直接下载，也可复制指令交给本机智能体。|Portable builds for Windows x64. Download a ZIP or copy an install prompt for your local agent.]]</p>
+  <div class="switcher" role="group" aria-label="[[版本|Version]]">
+    <a data-track="stable" href="#stable">[[稳定版|Stable]] <span>$stable</span></a>
+    <a data-track="preview" href="#preview">[[候选版|Preview]] <span>$preview</span></a>
+  </div>
+  <div class="packages">$packages</div>
+  <p class="safety"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 4v5q0 6-9 11-9-5-9-11V6Z"/><path d="M12 8v4m0 4v.1"/></svg><span>[[两个版本均未做 Windows 代码签名。只从项目发布页下载，运行前请核对校验值。升级前等任务回传完成，从托盘退出旧版。|Neither build is code-signed. Use the project releases and verify the ZIP before running it. Finish pending deliveries and exit the old tray app before upgrading.]]</span></p>
+</section>
+<section class="bound steps">
+  <h2>[[首次使用|First run]]</h2>
+  <ol>
+    <li><strong>[[准备智能体|Prepare your agent]]</strong><p>[[保持电脑在线，在这台电脑上安装并登录 Codex，或配置其他支持的智能体。微桥不含模型服务。|Install and sign in to Codex on this PC, or set up another supported agent. Keep the PC online. Model access is separate.]] <a href="$guide">[[使用说明|Guide]]</a></p></li>
+    <li><strong>[[打开微桥|Open Weiqiao]]</strong><p>[[如果已让智能体安装，直接在托盘找微桥。手动安装请校验下载文件、完整解压，再运行 <code>Weiqiao\Weiqiao.exe</code>。|If an agent installed the app, check the system tray. For manual setup, verify the download, extract the entire ZIP and run <code>Weiqiao\Weiqiao.exe</code>.]]</p></li>
+    <li><strong>[[扫码并确认权限|Pair your own WeChat]]</strong><p>[[用本人微信扫码，在电脑上确认后，先用 ClawBot 私聊发「状态」。已授权的账号可执行命令，请先选无敏感信息的测试目录。|Scan the code with your own WeChat, confirm on the PC, then send 状态 in the ClawBot chat. This grants access to run commands. Start with a test folder free of private data.]] <a href="$security">[[权限范围|Permissions]]</a></p></li>
+  </ol>
+  <details><summary>[[如何核对 ZIP？|How do I verify my ZIP?]]</summary>
+  <p>[[在下载目录打开 PowerShell，执行下面这行。输出的 SHA-256 应与对应版本完全一致，不区分字母大小写。摘要不同请勿运行。|Open PowerShell in your download folder. Run this command and compare the entire hash with your selected version, ignoring letter case. Stop if it differs.]]</p>
+  <code class="hash-command">Get-FileHash -LiteralPath .\Weiqiao-Windows-x64-portable.zip -Algorithm SHA256</code></details>
+  <details><summary>[[装过其他版本怎么办？|What if I already use Weiqiao?]]</summary>
+  <p>[[同一 Windows 账号的不同版本共用绑定。切换前处理完待确认、排队和待回传任务，退出旧版后再运行新版本。旧版不能识别全部新版状态。|Builds on the same Windows account share pairing data. Resolve queued tasks, pending approvals and deliveries, then exit the tray before switching. Older builds cannot interpret every new state.]] <a href="$preview_doc">[[升级与恢复|Upgrade and recovery (中文)]]</a></p></details>
+</section>

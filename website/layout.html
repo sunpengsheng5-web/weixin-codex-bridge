@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="$lang">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>$title</title>
+  <meta name="description" content="$description">
+  <link rel="canonical" href="$published">
+  <link rel="alternate" hreflang="zh-CN" href="$chinese">
+  <link rel="alternate" hreflang="en" href="$english">
+  <link rel="alternate" hreflang="x-default" href="$chinese">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="微桥 · Weiqiao">
+  <meta property="og:title" content="$title">
+  <meta property="og:description" content="$description">
+  <meta property="og:url" content="$published">
+  <meta property="og:locale" content="$locale">
+  <meta property="og:image" content="$og">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="[[用微信查电脑上 Codex 的任务进度|Checking a Codex task from WeChat with Weiqiao]]">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="${base}assets/weiqiao.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="${base}assets/site.css">
+  <script defer src="${base}assets/site.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="play-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="github-icon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5a11.8 11.8 0 0 0-3.7 23c.6.1.8-.26.8-.58v-2.27c-3.3.71-4-1.4-4-1.4-.53-1.36-1.31-1.72-1.31-1.72-1.07-.73.08-.72.08-.72 1.18.09 1.8 1.22 1.8 1.22 1.05 1.82 2.76 1.29 3.45.99.1-.77.41-1.3.75-1.6-2.62-.3-5.38-1.31-5.38-5.83 0-1.29.46-2.34 1.21-3.17-.11-.29-.52-1.5.11-3.12 0 0 .99-.32 3.24 1.21a11.31 11.31 0 0 1 5.91 0c2.25-1.53 3.24-1.21 3.24-1.21.64 1.62.23 2.83.11 3.12.76.83 1.21 1.88 1.21 3.17 0 4.53-2.76 5.53-5.4 5.82.43.37.81 1.08.81 2.2v3.31c0 .32.21.7.81.58A11.8 11.8 0 0 0 12 .5Z"/></symbol>
+</svg>
+<a class="skip" href="#main">[[跳至正文|Skip to content]]</a>
+<header class="bar">
+  <nav class="bound" aria-label="[[主导航|Main navigation]]">
+    <a href="$home" class="wordmark"><img width="34" height="34" src="${base}assets/weiqiao.svg" alt="">[[微桥|Weiqiao]]</a>
+    <a class="secondary" href="${home}#workbench">[[工作台|Desktop]]</a>
+    <a href="$download" $active>[[下载|Download]]</a>
+    <a class="secondary" href="$guide">[[使用文档|Guide]]</a>
+    <a class="lang" data-language href="$other" hreflang="[[en|zh-CN]]" lang="[[en|zh-CN]]">[[English|中文]]</a>
+    <a class="gh" href="$repo" aria-label="GitHub"><svg class="ic" aria-hidden="true"><use href="#github-icon"/></svg><span>GitHub</span></a>
+  </nav>
+</header>
+<main id="main">
+$body
+</main>
+<footer class="bound">
+  <a class="wordmark" href="$home"><img width="27" height="27" src="${base}assets/weiqiao.svg" alt="">[[微桥|Weiqiao]]</a>
+  <div class="links"><a href="$repo/issues">[[反馈问题|Issues]]</a><a href="$security">[[安全与隐私|Privacy]]</a><a href="$repo/blob/main/LICENSE">MIT</a><a href="$repo/blob/main/assets/channels/README.md">[[图标来源|Credits]]</a></div>
+  <small>[[独立开源项目，与微信、腾讯、OpenAI 及 OpenClaw 无官方隶属关系。|Independent open-source project. Not affiliated with WeChat, Tencent, OpenAI or OpenClaw.]]</small>
+</footer>
+<dialog id="manual" aria-labelledby="copy-title">
+  <form method="dialog">
+    <h2 id="copy-title">[[手动复制|Copy manually]]</h2>
+    <textarea aria-label="[[复制内容|Text to copy]]" readonly rows="5"></textarea>
+    <button class="button primary">[[关闭|Close]]</button>
+  </form>
+</dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
