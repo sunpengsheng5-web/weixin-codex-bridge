@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>微桥 · 在微信里接着用电脑上的 Codex</title>
+  <meta name="description" content="微信里选择本机 Codex 会话、查看进度、收取文件。微桥是开源的 Windows 托盘程序，可接入钉钉、飞书、Telegram、Discord 和 Slack。">
+  <link rel="canonical" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/">
+  <link rel="alternate" hreflang="zh-CN" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/">
+  <link rel="alternate" hreflang="en" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/">
+  <link rel="alternate" hreflang="x-default" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="微桥 · Weiqiao">
+  <meta property="og:title" content="微桥 · 在微信里接着用电脑上的 Codex">
+  <meta property="og:description" content="微信里选择本机 Codex 会话、查看进度、收取文件。微桥是开源的 Windows 托盘程序，可接入钉钉、飞书、Telegram、Discord 和 Slack。">
+  <meta property="og:url" content="https://sunpengsheng5-web.github.io/weixin-codex-bridge/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:image" content="https://sunpengsheng5-web.github.io/weixin-codex-bridge/assets/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="用微信查电脑上 Codex 的任务进度">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./assets/weiqiao.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assets/site.css">
+  <script defer src="./assets/site.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="play-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="github-icon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5a11.8 11.8 0 0 0-3.7 23c.6.1.8-.26.8-.58v-2.27c-3.3.71-4-1.4-4-1.4-.53-1.36-1.31-1.72-1.31-1.72-1.07-.73.08-.72.08-.72 1.18.09 1.8 1.22 1.8 1.22 1.05 1.82 2.76 1.29 3.45.99.1-.77.41-1.3.75-1.6-2.62-.3-5.38-1.31-5.38-5.83 0-1.29.46-2.34 1.21-3.17-.11-.29-.52-1.5.11-3.12 0 0 .99-.32 3.24 1.21a11.31 11.31 0 0 1 5.91 0c2.25-1.53 3.24-1.21 3.24-1.21.64 1.62.23 2.83.11 3.12.76.83 1.21 1.88 1.21 3.17 0 4.53-2.76 5.53-5.4 5.82.43.37.81 1.08.81 2.2v3.31c0 .32.21.7.81.58A11.8 11.8 0 0 0 12 .5Z"/></symbol>
+</svg>
+<a class="skip" href="#main">跳至正文</a>
+<header class="bar">
+  <nav class="bound" aria-label="主导航">
+    <a href="./" class="wordmark"><img width="34" height="34" src="./assets/weiqiao.svg" alt="">微桥</a>
+    <a class="secondary" href="./#workbench">工作台</a>
+    <a href="./download/" >下载</a>
+    <a class="secondary" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.md">使用文档</a>
+    <a class="lang" data-language href="./en/" hreflang="en" lang="en">English</a>
+    <a class="gh" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge" aria-label="GitHub"><svg class="ic" aria-hidden="true"><use href="#github-icon"/></svg><span>GitHub</span></a>
+  </nav>
+</header>
+<main id="main">
+<script type="application/ld+json">{"name": "Weiqiao", "alternateName": "微桥", "url": "https://sunpengsheng5-web.github.io/weixin-codex-bridge/", "operatingSystem": "Windows x64", "applicationCategory": "DeveloperApplication", "license": "https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/LICENSE", "description": "微信里选择本机 Codex 会话、查看进度、收取文件。微桥是开源的 Windows 托盘程序，可接入钉钉、飞书、Telegram、Discord 和 Slack。", "codeRepository": "https://github.com/sunpengsheng5-web/weixin-codex-bridge", "@context": "https://schema.org", "@type": ["SoftwareApplication", "SoftwareSourceCode"]}</script>
+<section class="hero bound" aria-labelledby="heading">
+  <div class="lead">
+    <p class="kicker"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h7.5v7.5H0zm8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zm8.5 0H16V16H8.5z"/></svg>Windows x64 <span></span>MIT 开源</p>
+    <h1 id="heading">电脑上的 Codex<br><em>微信里接着用</em></h1>
+    <p class="summary">从手机接续电脑上的对话，发个「？」查进度。任务完成后，结果直接回到微信私聊。</p>
+    <div class="buttons">
+      <a class="button primary" href="./download/#preview"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>下载候选版</a>
+      <button class="button copy" type="button" data-copy="请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.1 候选版。" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>复制安装指令</button>
+    </div>
+    <p class="version">v0.4.0-rc.1 <span>·</span> 需电脑在线，已登录 Codex</p>
+    <a class="more" href="./download/#stable">下载稳定版 v0.3.0 <span aria-hidden="true">→</span></a>
+  </div>
+  <div class="stage">
+    <div class="constellation" aria-hidden="true"></div>
+    <div class="device">
+      <div class="device-title"><img src="./assets/weiqiao.svg" width="22" height="22" alt="">微桥<div aria-hidden="true">−　 □　 ×</div></div>
+      <div class="project">
+        <svg width="31" height="26" viewBox="0 0 31 26" aria-hidden="true"><path d="M1 4Q1 2 3 2H12L16 5H28Q30 5 30 7V22Q30 24 28 24H3Q1 24 1 22Z" fill="#e89916"/><rect x="3" y="6" width="22" height="12" rx="2" fill="#fffcf5"/><path d="M1 10H13L17 7H30V22Q30 24 28 24H3Q1 24 1 22Z" fill="#ffca46"/></svg>
+        <strong>Studio Web</strong><span>Codex</span>
+      </div>
+      <div class="work"><i></i>正在运行本机命令</div>
+    </div>
+    <div class="wire" aria-hidden="true"><i></i></div>
+    <div class="phone">
+      <div class="chat-name"><img src="./assets/weixin.png" width="24" height="24" alt="">微信私聊 <small>交互示例</small></div>
+      <p class="outgoing">帮我跑一下测试</p>
+      <p class="outgoing ask">？</p>
+      <p class="incoming">任务 #1 正在执行本机命令。</p>
+      <p class="incoming answer"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="#14865e"/><path d="m4.8 9 3 3 5.3-6" stroke="#fff" stroke-width="1.8" fill="none"/></svg>30 项测试全部通过。</p>
+    </div>
+    <a class="play" href="./assets/wechat-progress.mp4" id="progress" data-film="progress"><svg class="ic" aria-hidden="true"><use href="#play-icon"/></svg>看 18 秒演示</a>
+  </div>
+</section>
+<div class="channel-band">
+  <div class="bound channels" role="group" aria-label="支持的私聊渠道">
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.md"><img src="./assets/weixin.png" alt="">微信</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-cn.md"><img src="./assets/dingtalk.png" alt="">钉钉</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-cn.md"><img src="./assets/feishu.ico" alt="">飞书</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-intl.md#telegram"><img src="./assets/telegram.png" alt="">Telegram</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-intl.md#discord"><img src="./assets/discord.png" alt="">Discord</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-intl.md#slack"><img src="./assets/slack.png" alt="">Slack</a>
+  </div>
+</div>
+<section class="bound tour" id="workbench">
+  <div>
+    <h2>在手机上继续，<br>在电脑上核对。</h2>
+    <div class="examples">
+      <a href="#session" data-example="session"><strong>接着之前的对话</strong><p>发「会话」，回个编号，继续原来的项目。</p></a>
+      <a href="#check" data-example="check"><strong>只查进度，不排队</strong><p>单独发「？」或「好了吗」，微桥直接查本机状态，不再调用一次模型。</p></a>
+      <a href="#history" data-example="history"><strong>找回上次结果</strong><p>发「上次结果」取回已保存的回复，或从电脑上的任务记录补发。无需重跑。</p></a>
+    </div>
+    <div class="walkthrough">
+      <a class="more" href="./assets/workbench.mp4" id="desktop" data-film="desktop"><svg class="ic" aria-hidden="true"><use href="#play-icon"/></svg>工作台实录 · 17 秒</a>
+      <a class="more" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.md">使用文档 →</a>
+    </div>
+  </div>
+  <div class="gallery">
+    <figure id="session">
+      <a href="./assets/sessions.png" data-zoom><img width="772" height="510" alt="微桥会话列表" src="./assets/sessions.png" loading="lazy"></a>
+      <figcaption>候选版 · 本机会话列表，演示数据</figcaption>
+    </figure>
+    <figure id="check">
+      <a href="./assets/desktop.png" data-zoom>
+        <picture><source media="(prefers-color-scheme:light)" srcset="./assets/desktop-light.png"><img width="1040" height="684" alt="连接状态和运行日志" src="./assets/desktop.png" loading="lazy"></picture>
+      </a>
+      <figcaption>候选版 · 跟随 Windows 深浅色，演示数据</figcaption>
+    </figure>
+    <figure id="history">
+      <a href="./assets/history.png" data-zoom><img width="952" height="618" alt="可搜索的任务记录" src="./assets/history.png" loading="lazy"></a>
+      <figcaption>候选版 · 任务记录，演示数据</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="bound details" id="faq">
+  <h2>常见问题</h2>
+  <div>
+    <details open><summary>手机和电脑各需要什么？</summary><p>手机需有可用的微信 ClawBot。Windows x64 电脑需保持唤醒、联网，并已配置好智能体。便携版已带运行环境，无需安装 Python、OpenClaw 或自建服务器。</p></details>
+    <details><summary>还能用哪些智能体？</summary><p>可在工作台切换到 Claude Code 或通过 Claude Code 接入 DeepSeek。两者仅处理文字和受限文件操作，不能执行终端命令。不同智能体的会话独立。 <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/agents.md">配置说明</a></p></details>
+    <details><summary>钉钉、飞书能共用同一个会话吗？</summary><p>先绑定本人微信。候选版里，可将本人其他私聊设为「共用会话」或「仅查看状态」。共用会话的账号能操作本机项目并接触前文，结果只回到发起任务的私聊。</p></details>
+    <details><summary>扫码后，谁能操作我的电脑？</summary><p>授权的微信及共用会话的账号可以读取文件并通过 Codex 执行命令。消息与文件可能由所选平台和模型服务处理。只绑定本人账号，先用空测试目录。 <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/SECURITY.md">权限说明</a></p></details>
+  </div>
+</section>
+<dialog id="viewer" aria-labelledby="caption">
+  <form method="dialog"><button aria-label="关闭预览">×</button></form>
+  <div id="media"></div>
+  <p id="caption"></p>
+</dialog>
+
+</main>
+<footer class="bound">
+  <a class="wordmark" href="./"><img width="27" height="27" src="./assets/weiqiao.svg" alt="">微桥</a>
+  <div class="links"><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues">反馈问题</a><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/SECURITY.md">安全与隐私</a><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/LICENSE">MIT</a><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/assets/channels/README.md">图标来源</a></div>
+  <small>独立开源项目，与微信、腾讯、OpenAI 及 OpenClaw 无官方隶属关系。</small>
+</footer>
+<dialog id="manual" aria-labelledby="copy-title">
+  <form method="dialog">
+    <h2 id="copy-title">手动复制</h2>
+    <textarea aria-label="复制内容" readonly rows="5"></textarea>
+    <button class="button primary">关闭</button>
+  </form>
+</dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>

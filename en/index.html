@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Weiqiao · Use your Windows Codex sessions from WeChat</title>
+  <meta name="description" content="Continue a local Codex session, check progress and get files in WeChat. An open-source Windows tray app with optional DingTalk, Feishu, Telegram, Discord and Slack support.">
+  <link rel="canonical" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/">
+  <link rel="alternate" hreflang="zh-CN" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/">
+  <link rel="alternate" hreflang="en" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/">
+  <link rel="alternate" hreflang="x-default" href="https://sunpengsheng5-web.github.io/weixin-codex-bridge/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="微桥 · Weiqiao">
+  <meta property="og:title" content="Weiqiao · Use your Windows Codex sessions from WeChat">
+  <meta property="og:description" content="Continue a local Codex session, check progress and get files in WeChat. An open-source Windows tray app with optional DingTalk, Feishu, Telegram, Discord and Slack support.">
+  <meta property="og:url" content="https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:image" content="https://sunpengsheng5-web.github.io/weixin-codex-bridge/assets/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Checking a Codex task from WeChat with Weiqiao">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../assets/weiqiao.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script defer src="../assets/site.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="play-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="github-icon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5a11.8 11.8 0 0 0-3.7 23c.6.1.8-.26.8-.58v-2.27c-3.3.71-4-1.4-4-1.4-.53-1.36-1.31-1.72-1.31-1.72-1.07-.73.08-.72.08-.72 1.18.09 1.8 1.22 1.8 1.22 1.05 1.82 2.76 1.29 3.45.99.1-.77.41-1.3.75-1.6-2.62-.3-5.38-1.31-5.38-5.83 0-1.29.46-2.34 1.21-3.17-.11-.29-.52-1.5.11-3.12 0 0 .99-.32 3.24 1.21a11.31 11.31 0 0 1 5.91 0c2.25-1.53 3.24-1.21 3.24-1.21.64 1.62.23 2.83.11 3.12.76.83 1.21 1.88 1.21 3.17 0 4.53-2.76 5.53-5.4 5.82.43.37.81 1.08.81 2.2v3.31c0 .32.21.7.81.58A11.8 11.8 0 0 0 12 .5Z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <nav class="bound" aria-label="Main navigation">
+    <a href="../en/" class="wordmark"><img width="34" height="34" src="../assets/weiqiao.svg" alt="">Weiqiao</a>
+    <a class="secondary" href="../en/#workbench">Desktop</a>
+    <a href="../en/download/" >Download</a>
+    <a class="secondary" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md">Guide</a>
+    <a class="lang" data-language href="../" hreflang="zh-CN" lang="zh-CN">中文</a>
+    <a class="gh" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge" aria-label="GitHub"><svg class="ic" aria-hidden="true"><use href="#github-icon"/></svg><span>GitHub</span></a>
+  </nav>
+</header>
+<main id="main">
+<script type="application/ld+json">{"name": "Weiqiao", "alternateName": "微桥", "url": "https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/", "operatingSystem": "Windows x64", "applicationCategory": "DeveloperApplication", "license": "https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/LICENSE", "description": "Continue a local Codex session, check progress and get files in WeChat. An open-source Windows tray app with optional DingTalk, Feishu, Telegram, Discord and Slack support.", "codeRepository": "https://github.com/sunpengsheng5-web/weixin-codex-bridge", "@context": "https://schema.org", "@type": ["SoftwareApplication", "SoftwareSourceCode"]}</script>
+<section class="hero bound" aria-labelledby="heading">
+  <div class="lead">
+    <p class="kicker"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h7.5v7.5H0zm8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zm8.5 0H16V16H8.5z"/></svg>Windows x64 <span></span>MIT licensed</p>
+    <h1 id="heading">Keep using Codex<br><em>from WeChat</em></h1>
+    <p class="summary">Pick up a session from your PC, send a task and check on it with a single question mark. Get the result in the same chat.</p>
+    <div class="buttons">
+      <a class="button primary" href="../en/download/#preview"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>Get the preview</a>
+      <button class="button copy" type="button" data-copy="Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.1 on this Windows PC." hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>Copy install prompt</button>
+    </div>
+    <p class="version">v0.4.0-rc.1 <span>·</span> Requires an online PC with Codex</p>
+    <a class="more" href="../en/download/#stable">Get stable v0.3.0 <span aria-hidden="true">→</span></a>
+  </div>
+  <div class="stage">
+    <div class="constellation" aria-hidden="true"></div>
+    <div class="device">
+      <div class="device-title"><img src="../assets/weiqiao.svg" width="22" height="22" alt="">Weiqiao<div aria-hidden="true">−　 □　 ×</div></div>
+      <div class="project">
+        <svg width="31" height="26" viewBox="0 0 31 26" aria-hidden="true"><path d="M1 4Q1 2 3 2H12L16 5H28Q30 5 30 7V22Q30 24 28 24H3Q1 24 1 22Z" fill="#e89916"/><rect x="3" y="6" width="22" height="12" rx="2" fill="#fffcf5"/><path d="M1 10H13L17 7H30V22Q30 24 28 24H3Q1 24 1 22Z" fill="#ffca46"/></svg>
+        <strong>Studio Web</strong><span>Codex</span>
+      </div>
+      <div class="work"><i></i>Running a command</div>
+    </div>
+    <div class="wire" aria-hidden="true"><i></i></div>
+    <div class="phone">
+      <div class="chat-name"><img src="../assets/weixin.png" width="24" height="24" alt="">WeChat <small>Example</small></div>
+      <p class="outgoing">Run the tests for me</p>
+      <p class="outgoing ask">？</p>
+      <p class="incoming">Task #1 is running a command.</p>
+      <p class="incoming answer"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="#14865e"/><path d="m4.8 9 3 3 5.3-6" stroke="#fff" stroke-width="1.8" fill="none"/></svg>All 30 tests passed.</p>
+    </div>
+    <a class="play" href="../assets/wechat-progress.mp4" id="progress" data-film="progress"><svg class="ic" aria-hidden="true"><use href="#play-icon"/></svg>Watch 18s demo</a>
+  </div>
+</section>
+<div class="channel-band">
+  <div class="bound channels" role="group" aria-label="Direct message channels">
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md"><img src="../assets/weixin.png" alt="">WeChat</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-cn.md"><img src="../assets/dingtalk.png" alt="">DingTalk</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-cn.md"><img src="../assets/feishu.ico" alt="">Feishu</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-intl.md#telegram"><img src="../assets/telegram.png" alt="">Telegram</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-intl.md#discord"><img src="../assets/discord.png" alt="">Discord</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/channels-intl.md#slack"><img src="../assets/slack.png" alt="">Slack</a>
+  </div>
+</div>
+<section class="bound tour" id="workbench">
+  <div>
+    <h2>Start on your phone.<br>Check on your PC.</h2>
+    <div class="examples">
+      <a href="#session" data-example="session"><strong>Resume a session</strong><p>Send 会话 and reply with a number to return to a previous project and its conversation.</p></a>
+      <a href="#check" data-example="check"><strong>Check progress without queuing</strong><p>Send just “?” for a local status check. This adds no task or model call.</p></a>
+      <a href="#history" data-example="history"><strong>Recover a result</strong><p>Send 上次结果 for a saved reply, or resend a pending result from the desktop history without rerunning the task.</p></a>
+    </div>
+    <div class="walkthrough">
+      <a class="more" href="../assets/workbench.mp4" id="desktop" data-film="desktop"><svg class="ic" aria-hidden="true"><use href="#play-icon"/></svg>Watch desktop demo · 17s</a>
+      <a class="more" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md">Guide →</a>
+    </div>
+  </div>
+  <div class="gallery">
+    <figure id="session">
+      <a href="../assets/sessions.png" data-zoom><img width="772" height="510" alt="Weiqiao session list in Chinese" src="../assets/sessions.png" loading="lazy"></a>
+      <figcaption>Preview · Local sessions with sample data</figcaption>
+    </figure>
+    <figure id="check">
+      <a href="../assets/desktop.png" data-zoom>
+        <picture><source media="(prefers-color-scheme:light)" srcset="../assets/desktop-light.png"><img width="1040" height="684" alt="Connection status and activity log in Chinese" src="../assets/desktop.png" loading="lazy"></picture>
+      </a>
+      <figcaption>Preview · Follows the Windows theme, with sample data</figcaption>
+    </figure>
+    <figure id="history">
+      <a href="../assets/history.png" data-zoom><img width="952" height="618" alt="Searchable task history in Chinese" src="../assets/history.png" loading="lazy"></a>
+      <figcaption>Preview · History with sample data</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="bound details" id="faq">
+  <h2>Before you start</h2>
+  <div>
+    <details open><summary>What do I need?</summary><p>Use a WeChat account with ClawBot access. Your Windows x64 PC must stay awake and online with an agent configured. The portable build includes its runtime. No separate Python install, OpenClaw or server is needed.</p></details>
+    <details><summary>Can I use Claude Code or DeepSeek?</summary><p>You can select Claude Code or use DeepSeek via Claude Code. Both accept text and limited file operations without a shell. Each agent has separate sessions. <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/agents.md">Agent setup (中文)</a></p></details>
+    <details><summary>Can other chats share a session?</summary><p>Pair your own WeChat account first. The preview lets you give a second private chat full shared-session access or status-only access. Shared chats can read context and operate on projects. Replies return to the originating chat.</p></details>
+    <details><summary>Who gets access to my PC?</summary><p>Your authorized WeChat and shared-session accounts can read files and run commands through Codex. Selected messaging platforms and model providers may process content. Use only your own accounts and start in an empty test folder. <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md#security-and-privacy">Read about permissions</a></p></details>
+  </div>
+</section>
+<dialog id="viewer" aria-labelledby="caption">
+  <form method="dialog"><button aria-label="Close preview">×</button></form>
+  <div id="media"></div>
+  <p id="caption"></p>
+</dialog>
+
+</main>
+<footer class="bound">
+  <a class="wordmark" href="../en/"><img width="27" height="27" src="../assets/weiqiao.svg" alt="">Weiqiao</a>
+  <div class="links"><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues">Issues</a><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md#security-and-privacy">Privacy</a><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/LICENSE">MIT</a><a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/assets/channels/README.md">Credits</a></div>
+  <small>Independent open-source project. Not affiliated with WeChat, Tencent, OpenAI or OpenClaw.</small>
+</footer>
+<dialog id="manual" aria-labelledby="copy-title">
+  <form method="dialog">
+    <h2 id="copy-title">Copy manually</h2>
+    <textarea aria-label="Text to copy" readonly rows="5"></textarea>
+    <button class="button primary">Close</button>
+  </form>
+</dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
