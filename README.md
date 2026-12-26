@@ -2,9 +2,11 @@
 
 在手机上交办任务，在 Windows 上查看进度。先用微信 ClawBot 绑定本机，再按需接入其他私聊渠道。发「去网站项目，检查最近的修改」即可选项目并继续工作。
 
-**当前源码为 [v0.4.0-rc.1 候选版](docs/preview.md)。** 可直接回复项目和会话编号，处理断线和目录变化，还能为其他私聊选择「仅查看状态」。下方一键安装仍固定到 v0.3.0 稳定版。候选版的功能和升级说明请看对应文档。
+**[下载 v0.4.0-rc.1 候选版 · Windows x64](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip)**　[发布说明](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1) · [候选版一句话安装与升级](docs/preview.md) · [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt)
 
-## 一句话安装
+候选版可直接回复项目和会话编号，处理断线和目录变化，还能为其他私聊选择「仅查看状态」。完整解压后打开 `Weiqiao\Weiqiao.exe`。升级前请先等任务回传完成，从托盘退出旧版。程序未签名，请先核对下载来源和校验值。
+
+## 一句话安装稳定版 v0.3.0
 
 在 Windows x64 电脑上，把下面这句发给能执行本机命令的 Codex、Claude Code 等智能体。
 
@@ -16,9 +18,9 @@
 
 **[手动下载 v0.3.0 · Windows x64 便携版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip)**　完整解压后运行 `Weiqiao.exe`。程序未签名，请核对 [SHA-256 校验值](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt)。智能体客户端和账号需单独准备。
 
-![微桥开发版工作台，使用演示数据](design/weiqiao/desktop.png)
+![微桥候选版工作台，使用演示数据](design/weiqiao/desktop.png)
 
-候选版跟随 Windows 应用模式切换[浅色](design/weiqiao/desktop-light.png)和深色界面，增加了[钉钉与飞书扫码接入](docs/channels-cn.md)。公开下载的 v0.3.0 仍使用原界面和手动配置。
+候选版跟随 Windows 应用模式切换[浅色](design/weiqiao/desktop-light.png)和深色界面，增加了[钉钉与飞书扫码接入](docs/channels-cn.md)。稳定版 v0.3.0 仍使用原界面和手动配置。
 
 [发布说明](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/latest) · [任务记录](design/weiqiao/history.png) · [安全与隐私](SECURITY.md) · [报告问题](https://github.com/sunpengsheng5-web/weixin-codex-bridge/issues)
 
