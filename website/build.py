@@ -88,7 +88,6 @@ def render(page, en):
     for kind, release in RELEASES.items():
         fields[kind] = release.tag
         fields[kind + "_prompt"] = escape(release.prompt(en))
-        fields[kind + "_zip"] = release.package
         fields[kind + "_doc"] = f"{REPO}/blob/main/{release.doc}"
     if dl:
         choices = []
@@ -125,7 +124,7 @@ def build(target):
             raise ValueError(entry)
         shutil.copyfile(src, assets / src.name)
     for name in ("site.css", "site.js"):
-        shutil.copyfile(HERE / name, assets / name)
+        (assets / name).write_text((HERE / name).read_text("utf-8"), "utf-8", newline="\n")
     links = []
     for page in ("home", "download"):
         for en in (False, True):
@@ -134,10 +133,10 @@ def build(target):
             directory.mkdir(exist_ok=True, parents=True)
             (directory / "index.html").write_text(markup, "utf-8", newline="\n")
             links.append(f"<url><loc>{PROD}{path}</loc></url>")
-    (target / "404.html").write_text(template("404", False, site=PROD, repo=REPO), "utf-8")
+    (target / "404.html").write_text(template("404", False, site=PROD, repo=REPO), "utf-8", newline="\n")
     (target / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        + "\n".join(links) + "\n</urlset>\n", "utf-8")
+        + "\n".join(links) + "\n</urlset>\n", "utf-8", newline="\n")
     (target / ".nojekyll").touch()
 
 
