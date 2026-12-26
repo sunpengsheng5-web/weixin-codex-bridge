@@ -49,7 +49,7 @@ def _check():
 
         assert bridge.HOME.parent == Path(temp)
         assert resident.FROZEN and resident.worker_command() == [sys.executable, "--worker"]
-        assert resident.APP == Path(sys.executable).parent
+        assert resident.APP.samefile(Path(sys.executable).parent)
         with patch.object(weixin, "main") as worker, patch.object(resident, "launch") as supervisor:
             with patch.object(sys, "argv", [sys.executable]):
                 assert main() == 0

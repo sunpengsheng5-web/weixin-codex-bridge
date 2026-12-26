@@ -30,7 +30,7 @@ class InstallerTests(unittest.TestCase):
                               cwd=self.base, env=self.env, capture_output=True, timeout=180,
                               creationflags=subprocess.CREATE_NO_WINDOW)
         text = (proc.stdout + proc.stderr).decode("utf-8-sig", errors="replace")
-        self.assertEqual(proc.returncode == 0, success, text[:600])
+        self.assertEqual(proc.returncode == 0, success, text[-1200:])
         return text
 
     def test_damaged_download_is_not_extracted_or_started(self):
@@ -88,6 +88,10 @@ finally { $guard.Dispose() }
     def test_previous_release_upgrade_keeps_owner_files_and_updates_verified_link(self):
         self.env["WQ_PREVIOUS_INSTALLER"]=str(ROOT/"install.ps1")
         output=self.run_ps(r"""
+# Use the short path when the volume supports 8.3 names. Windows may store a
+# different spelling in the shortcut than in the process environment.
+$folderInfo = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:LOCALAPPDATA)
+if ($folderInfo.ShortPath) { $env:LOCALAPPDATA = $folderInfo.ShortPath }
 . $env:WQ_PREVIOUS_INSTALLER -PackagePath $env:WEIQIAO_PREVIOUS_ZIP -NoShortcut -NoLaunch
 Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
 $previousExe = $exe

@@ -120,7 +120,9 @@ function Install-WeiqiaoShortcut([string]$Exe, [string]$Programs) {
     $path = Join-Path $Programs '微桥.lnk'
     $shell = New-Object -ComObject WScript.Shell
     if (Test-Path -LiteralPath $path) {
-        $legacy = Join-Path $env:LOCALAPPDATA 'Programs\Weiqiao\v0.3.0\Weiqiao.exe'
+        # WScript.Shell expands 8.3 names in TargetPath. Normalize the expected
+        # local path too, without resolving any unrelated shortcut destination.
+        $legacy = Join-Path $base 'v0.3.0\Weiqiao.exe'
         $existing = Get-Item -LiteralPath $path -Force
         if ($existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             Write-Output '开始菜单的同名项目已保留。'
@@ -219,7 +221,10 @@ if (!$RestoreStable -and !$NoLaunch -and (Test-WeiqiaoRunning)) {
 if (!$env:LOCALAPPDATA -or $env:LOCALAPPDATA -notmatch '^[A-Za-z]:\\') {
     throw '找不到当前 Windows 用户的本地应用目录。'
 }
-$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\Weiqiao'))
+# Expand the existing parent first. GetFullPath may leave short components
+# unresolved if called with several children that do not exist yet.
+$localRoot = (Get-Item -LiteralPath $env:LOCALAPPDATA -Force -ErrorAction Stop).FullName
+$base = Join-Path $localRoot 'Programs\Weiqiao'
 $target = Join-Path $base $version
 $exe = Join-Path $target 'Weiqiao.exe'
 if ($RestoreStable) {
