@@ -1,5 +1,7 @@
 # 微桥 v0.3.0 Windows x64 便携版
 
+此页适用于稳定下载。候选版的安装、账号权限和文件交付请参阅 [v0.4.0-rc.1](preview.md)。
+
 已在本机使用 Codex 或 Claude Code 的用户，可以直接[复制一句安装指令](https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md)，自动下载、校验、安装并启动微桥。只需本人完成微信绑定和授权。下文也提供手动安装方法。
 
 ## 下载与启动
@@ -80,4 +82,4 @@ $proc.ExitCode
 
 ## 从源码重建
 
-仅构建机器需要 Python 3.12 x64、Tcl/Tk 和 py.exe。进入源码根目录运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-portable.ps1`。依赖固定在 requirements-portable.txt，安装到 build/portable-env。构建脚本仅使用 build 下的独立环境和输出目录，应用新建的压缩包经中文带空格路径解压并通过离线自检后才替换 dist/Weiqiao-Windows-x64-portable.zip，旁边另有 .sha256 校验文件。重建的 ZIP 时间戳和签名摘要可能变化。
+复现历史版本需检出对应发布标签并使用该版本的构建脚本。主分支的候选版按 [构建与发布检查](release-checks.md) 执行，会输出到独立版本目录。

@@ -28,9 +28,14 @@ class Journal:
     def by_state(self, state):
         return [r for r in self.rows.values() if r["state"] == state]
 
+    def receipt(self, key):
+        self.finish(dict(key=key, id=secrets.token_hex(6), created=time.time()))
+
     def finish(self, row, state="sent"):
         self.rows[row["key"]] = dict(key=row["key"], id=row["id"],
                                      created=row["created"], state=state)
+        if row.get("uncertain"):
+            self.rows[row["key"]]["uncertain"] = True
         receipts = [r for r in self.rows.values() if r["state"] in ("sent","cancelled")]
         for old in receipts[:-256]:
             del self.rows[old["key"]]

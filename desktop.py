@@ -11,6 +11,9 @@ from uuid import UUID
 
 from PIL import Image, ImageTk
 from channel_hub import LABELS, FIELDS, STATES
+from health import fresh
+from app_version import VERSION, REVISION
+from desktop_search import SessionSearch
 
 from windows_theme import palette, repaint, system_dark, title_bar
 
@@ -117,6 +120,8 @@ class Workbench:
         self.page=1
         self.rows=[]
         self.last_rows=None
+        self.session_search=SessionSearch(self.root)
+        self.view_owner=None
         self.bound=None
         self.model=""
         self.last_sync=0
@@ -232,6 +237,11 @@ class Workbench:
         self.status_bar=self.row(self.root,theme.BASE,34,side="bottom")
         self.status=self.label(self.status_bar,"正在连接微信",theme.DIM,12)
         self.status.pack(side="left",padx=u(20))
+        self.autostart=self.label(self.status_bar,"",theme.ACCENT,11)
+        self.autostart.config(cursor="hand2",takefocus=True)
+        self.autostart.pack(side="left")
+        for action in ("<Button-1>","<Return>","<space>"):
+            self.autostart.bind(action,lambda _:self.w.switch_startup())
         self.connection_time=self.label(self.status_bar,"",theme.MUTED,11)
         self.connection_time.pack(side="right",padx=u(20))
         self.thread=self.label(self.status_bar,"",theme.MUTED,11)
@@ -280,6 +290,7 @@ class Workbench:
                          tabs=(u(90),u(156)))
         self.log_styles()
         self.table=ttk.Treeview(self.body,show="headings",selectmode="browse")
+        self.table.bind("<Configure>",lambda e:self.fit_table(e.width))
         self.table.bind("<Double-1>",lambda e:self.row_action())
         self.table.bind("<Return>",lambda e:self.row_action())
         self.scroll=ttk.Scrollbar(self.body,orient="vertical")
@@ -438,6 +449,7 @@ class Workbench:
         self.root.focus_set()
 
     def show_tab(self,index):
+        self.session_search.cancel()
         self.tab=index
         self.page=1
         self.last_rows=None
@@ -477,14 +489,29 @@ class Workbench:
             cols=((),("状态","项目","任务"),("会话","项目","最近更新"),("编号","计划","项目","任务"),
                   ("时间","来源","项目","任务","智能体","状态","回传"))[index]
             self.table.configure(columns=cols)
-            widths=((),(110,215,395),(345,195,170),(70,180,150,300),(112,94,104,170,105,68,78))[index]
-            for i,(col,width) in enumerate(zip(cols,widths)):
+            for col in cols:
                 self.table.heading(col,text="   "+col,anchor="w")
-                self.table.column(col,anchor="w",width=u(width),minwidth=u(52),
-                                  stretch=index!=4 or i in (2,3))
+            self.fit_table(self.table.winfo_width())
             self.table.pack(expand=True,fill="both")
             self.scroll.configure(command=self.table.yview)
         self.search.set("")
+
+    def fit_table(self,width):
+        """Keep action and delivery fields on screen even at minimum window size."""
+        if not self.tab:
+            return
+        columns=self.table["columns"]
+        base=((),(77,120,176),(126,110,146),(53,150,90,147),(93,59,74,88,95,59,59))[self.tab]
+        weight=((),(1,3,6),(6,3,1),(0,1,3,6),(1,1,2,5,1,1,1))[self.tab]
+        if len(columns)!=len(base):
+            return
+        widths=[self.u(n) for n in base]
+        available=max(sum(widths),width-self.u(3))
+        extra=available-sum(widths)
+        widths=[n+int(extra*w/sum(weight)) for n,w in zip(widths,weight)]
+        widths[weight.index(max(weight))]+=available-sum(widths)
+        for col,value in zip(columns,widths):
+            self.table.column(col,anchor="w",width=value,minwidth=self.u(42),stretch=False)
 
     def copy_log(self):
         s=self.log.get("sel.first","sel.last") if self.log.tag_ranges("sel") else self.log.get("1.0","end-1c")
@@ -495,17 +522,19 @@ class Workbench:
         if self.tab==0:
             self.draw_log(row for row in self.log_rows if self.match(row))
         else:
-            self.fill_table()
+            self.fill_table(debounce=self.tab==2 and bool(self.search.get()) and bool(_))
 
     def move_page(self,amount):
         if amount<0 or len(self.rows)>=8:
             self.page=max(1,self.page+amount)
             self.fill_table()
 
-    def fill_table(self):
+    def fill_table(self,*,debounce=False):
         if self.tab==0:
             return
         chat=self.w.chat
+        if chat and chat.stopped():
+            chat=None
         data=[]
         empty=("","暂无任务","暂无会话","暂无定时任务","暂无任务记录")[self.tab]
         try:
@@ -513,16 +542,31 @@ class Workbench:
                 data=[(str(i),row) for i,row in enumerate(self.snapshot.get("queue",()))]
             elif self.tab==2 and chat:
                 if self.snapshot.get("provider","codex")!="codex":
+                    self.session_search.cancel()
                     empty="本地会话列表仅支持 Codex"
                 else:
-                    items=chat.catalog.list(query=self.search.get(),page=self.page)
-                    data=[(r["id"],(r["title"],Path(r["cwd"]).name,r["updated"])) for r in items]
+                    query,page=self.search.get(),self.page
+                    def deliver(rows):
+                        if (self.tab!=2 or self.w.chat is not chat or chat.stopped()
+                                or self.snapshot.get("provider","codex")!="codex"
+                                or self.search.get()!=query or self.page!=page):
+                            return False
+                        self.render_rows(rows or [],"读取失败" if rows is None else
+                                         "没有匹配的会话" if query else "暂无会话")
+                        return True
+                    self.render_rows([],"正在读取会话…")
+                    self.session_search.request(chat.catalog,query,page,deliver,debounce=debounce)
+                    return
             elif self.tab==3 and chat:
                 for job in chat.jobs.list_desktop():
                     when=datetime.fromisoformat(job["when"])
                     label=when.strftime("每天 %H:%M" if job["daily"] else "%Y-%m-%d %H:%M")
                     data.append((job["id"],("#"+job["id"],label,Path(job["root"]).name,
-                                            " ".join(job["text"].split())[:80])))
+                                            job["state"]+" · "+" ".join(job["text"].split())[:80])))
+                for index,event in enumerate(chat.jobs.events()):
+                    label=datetime.fromisoformat(event["when"]).strftime("%Y-%m-%d %H:%M")
+                    count=f" · {event['count']} 次" if event["count"]>1 else ""
+                    data.append(("event-"+str(index),("#"+event["id"],label,"",event["state"]+count)))
             elif self.tab==4 and chat:
                 if self.search.get().strip():
                     empty="没有匹配的任务"
@@ -532,6 +576,9 @@ class Workbench:
                         data.append((str(r["number"]),row))
         except (OSError,RuntimeError,ValueError):
             empty="读取失败"
+        self.render_rows(data,empty)
+
+    def render_rows(self,data,empty):
         if (data,empty)==self.last_rows:
             return
         self.last_rows=(data,empty)
@@ -554,7 +601,7 @@ class Workbench:
             return
         if self.tab==2:
             self.perform(lambda c:c.desktop_session(sel[0]))
-        elif self.tab==3 and self.confirm("取消定时任务 #"+sel[0]+"？"):
+        elif self.tab==3 and sel[0].isdecimal() and self.confirm("取消定时任务 #"+sel[0]+"？"):
             self.perform(lambda c:c.desktop_schedule("取消定时 "+sel[0]))
             self.fill_table()
         elif self.tab==4:
@@ -604,11 +651,21 @@ class Workbench:
             self.log_styles()
         chat=self.w.chat
         ok=bool(chat and not chat.stopped())
+        stamp=self.w.last_poll
+        online=ok and bool(chat.online.is_set()) and fresh(stamp)
+        stage=getattr(self.w,"stage",None)
+        stale=stage=="stale" or (ok and stamp and not fresh(stamp))
         snapshot=chat.desktop_snapshot() if ok else {}
         if not isinstance(snapshot,dict):
             snapshot={}
         prev=self.snapshot
         self.snapshot=snapshot
+        owner=chat if ok else None
+        if owner is not self.view_owner:
+            self.view_owner=owner
+            self.session_search.cancel()
+            if self.tab:
+                self.fill_table()
         if force or (prev.get("root"),prev.get("blocked"))!=(snapshot.get("root"),snapshot.get("blocked")):
             self.render_path()
         agent=snapshot.get("provider","codex")
@@ -631,12 +688,17 @@ class Workbench:
         self.hide.enable(self.w.tray.registered)
         elapsed=snapshot.get("elapsed",0)
         progress=snapshot.get("progress","空闲") if ok else "未连接"
+        if ok and not busy:
+            if not online:
+                progress="收件未确认" if stale else "等待微信"
+            elif snapshot.get("held"):
+                progress=f"{snapshot['held']} 项待确认"
         if busy:
             progress={"正在调用已连接的工具":"正在调用工具",
                       "正在修改工作目录内的文件":"正在修改文件"}.get(progress,progress)
             progress=(progress if len(progress)<=12 else progress[:11]+"…")+f"  {elapsed//60:02}:{elapsed%60:02}"
         self.run.config(text=progress)
-        self.run_dot.config(fg=theme.ACCENT if busy else theme.GREEN if ok else theme.MUTED)
+        self.run_dot.config(fg=theme.ACCENT if busy else theme.GREEN if online else theme.MUTED)
         budget=snapshot.get("budget",{})
         total=str(budget.get("used",snapshot.get("calls",0)))
         if budget.get("limit"):
@@ -646,7 +708,6 @@ class Workbench:
             label.config(text=value)
         hub=self.w.hub
         details=hub.details() if hub else {}
-        online=ok and bool(chat.online.is_set())
         bound=bool(self.w.bound)
         for key,lbl in self.labels.items():
             detail=details.get(key,{})
@@ -654,14 +715,22 @@ class Workbench:
             state=("online" if online else "offline") if key=="weixin" else detail.get("state")
             msg="未接入"
             color=theme.MUTED
-            if detail.get("validating"):
+            if key=="weixin" and stage=="expired":
+                msg,color="授权已过期",theme.RED
+            elif key=="weixin" and stale:
+                msg,color="收件待确认",theme.AMBER
+            elif key!="weixin" and detail.get("paused"):
+                msg,color="主账号暂停",theme.AMBER
+            elif detail.get("validating"):
                 msg,color=("验证新账号" if joined else "验证中"),theme.AMBER
             elif detail.get("rejected"):
                 msg,color=("换号失败",theme.AMBER) if joined else ("验证失败",theme.RED)
             elif joined:
-                msg="●  已接入"
+                msg="●  仅状态" if detail.get("access")=="status" else "●  已接入"
                 color=theme.GREEN
-                if state!="online":
+                if key!="weixin" and not online:
+                    msg,color="等待微信",theme.AMBER
+                elif state!="online":
                     msg=STATES.get(state,"离线")
                     color=theme.AMBER
             elif detail:
@@ -669,12 +738,13 @@ class Workbench:
             if lbl.cget("text")!=msg or lbl.cget("fg")!=color:
                 lbl.config(text=msg,fg=color)
                 self.highlight_channel(key,False)
-        stamp=self.w.last_poll
-        count=int(online)+sum(v["state"]=="online" and v["verified"] for v in details.values())
+        count=1+sum(v["state"]=="online" and v["verified"] for v in details.values()) if online else 0
+        self.autostart.config(text="登录启动 · 开" if getattr(self.w,"autostart",False) else "登录启动 · 关")
         self.status.config(text=f"在线渠道  {count} / {len(LABELS)}    ·    "+(
             "托盘已启用" if self.w.tray.registered else "托盘不可用"))
         self.thread.config(text=("会话  "+snapshot["thread"][:8]) if snapshot.get("thread") else "新会话")
-        self.connection_time.config(text="最近同步  "+(time.strftime("%H:%M:%S",time.localtime(stamp)) if stamp else "—"))
+        received=time.strftime("%H:%M:%S" if fresh(stamp) else "%m-%d %H:%M",time.localtime(stamp)) if stamp else "—"
+        self.connection_time.config(text="收件响应  "+received)
         if self.tab in (1,4):
             self.fill_table()
         if self.tab==3 and time.monotonic()-self.last_sync>10:
@@ -683,6 +753,7 @@ class Workbench:
 
     def stage(self,name,value=None):
         labels={"start":("系统","正在启动服务"),"connecting":("微信","正在连接"),
+                "stale":("异常","多次未收到微信响应，已暂停新任务"),
                 "ready":("微信","连接成功"),"network":("异常","微信连接中断，正在重试"),
                 "model_error":("异常","智能体执行失败"),"schedule_error":("异常","定时任务异常"),
                 "delivery":("异常","消息回传失败"),"expired":("异常","微信授权已过期"),
@@ -825,16 +896,31 @@ class Workbench:
     def help(self):
         self.notice("发「项目」后回复编号，或说「回到网站项目，接着整理周报」。\n"
                     "发「任务记录」查看结果，「今日用量」查次数，「停止」中断任务。\n\n"
-                    "同一智能体的所有接入账号共享项目与会话。文字结果回到原私聊。\n"
+                    "共用会话的账号可以操作同一项目。文字结果回到原私聊。\n"
                     "附件和定时任务目前通过微信处理。")
 
     def about(self):
         from resident import APP
-        self.notice(f"微桥   0.3.0\nWeixin Codex Bridge\nMIT License\n\n{APP}")
+        build=REVISION[:12] or "源码运行"
+        self.notice(f"微桥   {VERSION}\nWeixin Codex Bridge · {build}\nMIT License\n\n{APP}")
+
+    def confirm_clear(self,chat,*,disable=False):
+        preview=chat.desktop_clear_preview()
+        title="关闭历史留存并清理记录？" if disable else "清除本机任务记录？"
+        text=(f"{title}\n\n删除 {preview['completed']} 条历史、{preview['interrupted']} 条中断记录和上次结果。\n"
+              f"保留 {preview['outbox']} 条待回传、{preview['held']} 条待确认及用量。\n"
+              "补做选项将清除，原生会话、收件箱和交付文件保留。")
+        if self.confirm(text) and self.w.chat is chat:
+            return preview
 
     def clear_history(self):
-        if self.confirm("清除所有智能体的已回传记录、中断任务和上次结果？\n待回传任务、用量和原生会话将保留。"):
-            self.perform(lambda c:c.desktop_clear_records())
+        chat=self.w.chat
+        if not chat or chat.stopped():
+            self.notice("微信主账号尚未连接。")
+            return
+        preview=self.confirm_clear(chat)
+        if preview is not None:
+            self.perform(lambda c:c.desktop_clear_records(preview))
 
     def record(self,number):
         chat=self.w.chat
@@ -870,6 +956,10 @@ class Workbench:
                 if self.confirm("将缓存结果补发至原私聊？"):
                     run(lambda c:c.desktop_resend(number))
             Button(self,footer,"补发结果",resend,primary=True).pack(side="right")
+            def discard():
+                if self.confirm("停止回传这条结果？关闭历史记录时，内容将一并清除。"):
+                    run(lambda c:c.desktop_discard_delivery(number))
+            Button(self,footer,"放弃回传",discard,flat=True).pack(side="right",padx=u(6))
         elif item.get("thread") and item["provider"]=="codex" and item["outcome"]!="running":
             Button(self,footer,"接续会话",lambda:run(lambda c:c.desktop_resume_record(number)),
                    primary=True).pack(side="right")
@@ -920,7 +1010,9 @@ class Workbench:
         tk.Checkbutton(box,text="保留最近 30 条任务记录",variable=keep,bg=theme.PANEL,fg=theme.TEXT,
                        activebackground=theme.PANEL,activeforeground=theme.TEXT,selectcolor=theme.LOG,
                        font=self.f(13),borderwidth=0,highlightthickness=0).pack(anchor="w")
-        self.label(box,"按任务启动次数统计，含失败和定时任务。",theme.DIM,12).pack(anchor="w",pady=(u(10),u(16)))
+        counts="   ·   ".join(f"{name} {budget.get(key,0)}" for name,key in (
+            ("尝试","attempted"),("已提交","submitted"),("预留","reserved"),("未知","unknown")))
+        self.label(box,counts,theme.DIM,12).pack(anchor="w",pady=(u(10),u(16)))
         self.rule(box)
         footer=tk.Frame(box,bg=theme.PANEL)
         footer.pack(fill="x",pady=(u(14),0))
@@ -929,10 +1021,16 @@ class Workbench:
             if not raw.isdecimal() or len(raw)>5:
                 messagebox.showinfo("用量与限额","请输入 0 到 99999 之间的整数。",parent=win)
                 return
-            if budget["keep"] and not keep.get() and not self.confirm(
-                    "关闭后会清除已回传记录、中断任务和上次结果。继续？"):
+            if self.w.chat is not chat:
+                win.destroy()
                 return
-            if self.w.chat is not chat or self.perform(lambda c:c.desktop_preferences(int(raw),keep.get())):
+            opts={}
+            if budget["keep"] and not keep.get():
+                preview=self.confirm_clear(chat,disable=True)
+                if preview is None:
+                    return
+                opts["preview"]=preview
+            if self.perform(lambda c:c.desktop_preferences(int(raw),keep.get(),**opts)):
                 win.destroy()
         Button(self,footer,"保存",save,primary=True).pack(side="right")
         Button(self,footer,"取消",win.destroy).pack(side="right",padx=u(8))
@@ -992,6 +1090,9 @@ class Workbench:
 
     def schedule(self):
         def create(values):
+            if values["task"].startswith(("交付 ","/deliver ")) and not self.confirm(
+                    "允许这项计划按指定时间将生成的文件发送到微信主账号？"):
+                return False
             return self.perform(lambda c:c.desktop_schedule("定时 "+values["when"]+" "+values["task"]))
         self.form("新建定时任务",(("when","执行时间（每天 09:00 或 10分钟后）"),("task","任务内容")),
                   create,"添加","由 Codex 在当前目录执行，结果发送到微信。")
@@ -1121,8 +1222,8 @@ class Workbench:
             elif stage=="confirm":
                 approved=value
                 title.config(text="确认接入"+name)
-                message("\ue73e","账号尾号 "+value["owner_id"][-4:]+" 将能操作本机项目和会话。\n仅允许你本人使用的账号。",theme.GREEN)
-                button("允许接入",accept)
+                message("\ue73e","已验证私聊账号 · "+value["owner_id"][-4:],theme.GREEN)
+                button("选择权限",accept)
             elif stage=="error":
                 message("\ue783",value,theme.AMBER)
                 button("重新配对" if candidate else "重试",begin)
@@ -1151,11 +1252,23 @@ class Workbench:
         name=LABELS[kind]
         detail=hub.details().get(kind)
         connected=detail and detail["verified"]
-        def save(values):
+        def code(value):
+            if value:
+                self.notice(f"在 5 分钟内用本人账号私聊 {name} 机器人，发送\n\n{value}")
+        def delivery_note():
+            count=hub.pending_delivery(kind)
+            return f"\n原账号 {count} 条结果将停止回传。" if count else ""
+        def save(values,manual_id=False):
             if self.w.hub is not hub:
                 return False
+            root=self.snapshot.get("root","")
+            shared=messagebox.askyesnocancel(name+" · 账号 …"+values["owner_id"][-4:],
+                "与微信共用会话？\n"+root+"\n\n是　可读写项目、切换目录和控制队列\n否　仅查看在线与忙闲状态"
+                +delivery_note(),parent=self.root,default=messagebox.CANCEL)
+            if shared is None or self.w.hub is not hub:
+                return False
             try:
-                hub.configure(kind,values)
+                code(hub.configure(kind,values,access="shared" if shared else "status",verify_owner=manual_id))
             except (ValueError,KeyError):
                 self.notice("账号或 ID 格式不正确。")
                 return False
@@ -1165,15 +1278,15 @@ class Workbench:
             self.refresh()
             return True
         def manual():
-            self.form(("切换账号 · " if connected else "接入 · ")+name,FIELDS[kind],save,"连接",
-                      "仅填写本人的 ID。该账号可以操作当前项目和会话。")
+            self.form(("切换账号 · " if connected else "接入 · ")+name,FIELDS[kind],
+                      lambda values:save(values,True),"选择权限","仅填写本人的私聊 ID。")
         def configure():
             if kind in ("dingtalk","feishu"):
                 self.scan_channel(kind,hub,save,manual)
             else:
                 manual()
         def remove():
-            if self.confirm("断开 "+name+" 并移除本机凭据？"):
+            if self.confirm("断开 "+name+" 并移除本机凭据？"+delivery_note()) and self.w.hub is hub:
                 try:
                     hub.remove(kind)
                     self.refresh()
@@ -1182,13 +1295,27 @@ class Workbench:
         def reconnect():
             try:
                 if self.w.hub is hub:
-                    hub.reconnect(kind)
+                    code(hub.reconnect(kind))
                     self.refresh()
             except Exception:
                 self.notice("重新连接失败，请检查账号和网络。")
+        def access():
+            share=detail["access"]=="status"
+            question=("允许这个账号共用微信会话，读写项目、切换目录和控制队列？" if share
+                      else "只允许查看在线与忙闲状态？")
+            if self.confirm(question+delivery_note()) and self.w.hub is hub:
+                try:
+                    code(hub.change_access(kind,"shared" if share else "status"))
+                    self.refresh()
+                except Exception:
+                    self.notice("权限未更改，请重新连接。")
         if detail:
             menu=[("切换账号…" if connected else "重新配置…",configure),
                   ("重试新账号" if connected and detail.get("rejected") else "重新连接",reconnect)]
+            if hub.challenge(kind):
+                menu.insert(0,("查看配对码…",lambda:code(hub.challenge(kind))))
+            elif connected and not detail.get("validating"):
+                menu.insert(0,(("改为共用会话…" if detail["access"]=="status" else "改为仅查看状态…"),access))
             if detail["reason"]:
                 menu.append(("连接详情…",lambda:self.notice(detail["reason"])))
             self.popup(self.labels[kind],menu+[None,("断开并移除…",remove)])

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 from uuid import UUID
+from app_version import VERSION
 
 
 class SessionBusy(RuntimeError):
@@ -17,6 +18,20 @@ class WorkspaceMismatch(ValueError):
 
 class StartupInterrupted(RuntimeError):
     """The local server became unavailable before any turn was submitted."""
+
+
+class NotStarted(RuntimeError):
+    """Only fixed bridge-generated guidance is allowed in this exception."""
+
+
+class DirectoryChanged(NotStarted):
+    def __init__(self, target):
+        super().__init__("会话目录已改变，任务未执行。")
+        self.target = target
+
+
+class ProviderFailure(RuntimeError):
+    """Safe provider-specific guidance after a possible submission."""
 
 
 class TurnFailed(ValueError):
@@ -152,7 +167,7 @@ def _input(text, images):
 
 
 def _open(client, requested, options):
-    client.request("initialize", clientInfo={"name": "weiqiao", "version": "0.3.0"},
+    client.request("initialize", clientInfo={"name": "weiqiao", "version": VERSION},
                    capabilities={"experimentalApi": True})
     client.send({"method": "initialized"})
     if requested:
@@ -176,13 +191,16 @@ def turn_events(proc, root, requested, text, images):
     if requested and requested != tid:
         raise ValueError
     policy = _workspace(info, root)
+    # The server has allocated and validated the thread, but has not received
+    # any user input yet. Persist the binding before the first possible write.
+    yield {"type": "thread.prepared", "thread_id": tid}
     turn = None
     try:
         started = client.request("turn/start", threadId=tid, input=parts, sandboxPolicy=policy, **options)
         turn = started["turn"]["id"]
         if not turn:
             raise ValueError
-        yield {"type": "thread.started", "thread_id": tid}
+        yield {"type": "thread.started", "thread_id": tid, "turn_id": turn}
         yield from _result(client, root, tid, turn, requested)
     except (OSError, EOFError, json.JSONDecodeError) as exc:
         raise TurnDisconnected(tid, turn) from exc

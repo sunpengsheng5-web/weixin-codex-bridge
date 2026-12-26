@@ -8,6 +8,8 @@ import tempfile
 from pathlib import Path
 import time
 
+from health import MAX_TIMEOUTS, fresh
+
 HOME = Path(os.environ["LOCALAPPDATA"]) / "WeixinCodexChat"
 ACCOUNT = HOME / "wechat.dat"
 STATUS = HOME / "status.json"
@@ -132,6 +134,10 @@ class Relay:
         self.client, self.chat, self.state = client, chat, state
         self.stop, self.status, self.persist = stop, status, persist
         self.since = int(time.time() * 1000) - 30_000
+        self.resuming = None
+        self.timeouts = 0
+        self.last_valid = 0
+        self.reconnecting = False
         self.count = 0
         self.dispatch = dispatch
         self.tasks = (chat or getattr(dispatch, "__self__", None)) if dispatch else None
@@ -146,20 +152,39 @@ class Relay:
         except (OSError, RuntimeError) as exc:
             if tasks:
                 tasks.connection(False, expired=isinstance(exc, Expired))
+            self.reconnecting = True
             raise
-        if tasks and getattr(self.client,"poll_valid",True) and not self.stop.is_set():
+        if not tasks or self.stop.is_set():
+            return
+        if getattr(self.client,"poll_valid",True):
+            self.timeouts = 0
+            self.last_valid = time.time()
+            self.reconnecting = False
             tasks.connection(True)
+        else:
+            self.timeouts += 1
+            if self.timeouts >= MAX_TIMEOUTS or (self.last_valid and not fresh(self.last_valid)):
+                tasks.connection(False)
+                if not self.reconnecting:
+                    self.status("stale")
+                self.reconnecting = True
 
     def _poll(self):
         state = self.state
+        if self.resuming is None:
+            self.resuming = bool(state.get("cursor"))
         cursor, messages = self.client.updates(state.get("cursor", ""), self.stop)
         if self.stop.is_set():
             return
+        if self.reconnecting and state.get("cursor"):
+            self.resuming = True
+            self.since = int(time.time()*1000)-30_000
         for message in messages:
             if self.stop.is_set():
                 return
             attachments = [] if self.dispatch is not None else None
-            match = extract(message, state["account"], self.since, attachments)
+            recover = self.resuming and self.tasks and hasattr(self.tasks, "defer_message")
+            match = extract(message, state["account"], 0 if recover else self.since, attachments)
             if not match:
                 continue
             key, context, text = match
@@ -168,7 +193,16 @@ class Relay:
                 continue
             # The durable queue must own the message before advancing receipt.
             if self.dispatch is not None:
-                self.dispatch(text, context, attachments, key=key)
+                stamp = int(message.get("create_time_ms", 0))
+                if stamp and stamp < state.get("paired_ms",0):
+                    continue
+                now = int(time.time()*1000)
+                if stamp < max(self.since, now-900_000) or stamp > now+30_000:
+                    if not recover:
+                        continue
+                    self.tasks.defer_message(key, text, context, attachments)
+                else:
+                    self.dispatch(text, context, attachments, key=key)
             updated = dict(state, seen=(seen + [key])[-256:])
             self.persist(updated)
             state.update(updated)

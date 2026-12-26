@@ -110,7 +110,7 @@ class ProgressTests(unittest.TestCase):
 
     def test_old_queued_and_completed_check_ins_do_not_replace_last_work(self):
         self.chat.command("写演示报告")
-        with patch("tasks.progress_query",return_value=False):
+        with patch("tasks.progress_query",return_value=False), patch("task_router.progress_query",return_value=False):
             self.chat.command("？")
             self.chat.receive("做完了吗")
         self.chat.process_next()

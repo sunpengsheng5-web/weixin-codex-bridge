@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 import tkinter as tk
 import unittest
+import time
 
 import resident
 import tray
@@ -21,7 +22,7 @@ class ResidentTests(unittest.TestCase):
         root=tk.Tk()
         root.withdraw()
         self.addCleanup(root.destroy)
-        window=Mock(root=root,chat=Mock(),bound=True,count=3,last_poll=0,u=round)
+        window=Mock(root=root,chat=Mock(),bound=True,count=3,last_poll=time.time(),u=round)
         chat=window.chat
         chat.stopped.return_value=False
         chat.desktop_snapshot.return_value=dict(root=r"D:\Demo\Studio",provider="codex",
@@ -30,6 +31,7 @@ class ResidentTests(unittest.TestCase):
             project="Studio",root=r"D:\Demo\Studio",thread="mock",title="检查构建",status="已完成",
             delivery="已回传",outcome="ok",result="生成成功",usage=dict(input_tokens=130))
         chat.desktop_records.return_value=[record]
+        chat.desktop_clear_preview.return_value=dict(completed=1,interrupted=0,outbox=2,held=1)
         window.hub.details.return_value=dict(
             dingtalk=dict(state="online",verified=True,reason=""),
             feishu=dict(state="error",verified=False,rejected=True,reason="验证失败"),
@@ -40,8 +42,23 @@ class ResidentTests(unittest.TestCase):
         self.assertEqual(ui.labels["discord"].cget("text"),"验证中")
         self.assertEqual(ui.labels["telegram"].cget("text"),"换号失败")
         self.assertIn("3 / 6",ui.status.cget("text"))
+        window.last_poll-=86400
+        ui.sync(True)
+        self.assertIn("待确认",ui.labels["weixin"].cget("text"))
+        self.assertIn("等待微信",ui.labels["dingtalk"].cget("text"))
+        self.assertIn("0 / 6",ui.status.cget("text"))
+        self.assertIn("-",ui.connection_time.cget("text"))
+        window.last_poll=time.time()
+        ui.sync(True)
         self.assertEqual(ui.metrics[1].cget("text"),"3/3")
         ui.show_tab(4)
+        root.geometry("762x491+-5000+0")
+        root.attributes("-alpha",0)
+        root.deiconify()
+        root.update()
+        widths=sum(ui.table.column(col,"width") for col in ui.table["columns"])
+        self.assertLessEqual(widths,ui.table.winfo_width())
+        root.withdraw()
         ui.search.set("不匹配")
         self.assertFalse(ui.rows)
         ui.search.set("成功")
@@ -73,9 +90,66 @@ class ResidentTests(unittest.TestCase):
         entry.insert(0,"8")
         click("保存")
         chat.desktop_preferences.assert_called_once_with(8,True)
-        with patch.object(ui,"confirm",return_value=True):
+        with patch.object(ui,"confirm",return_value=True) as confirm:
             ui.clear_history()
-        chat.desktop_clear_records.assert_called_once()
+        self.assertIn("2 条待回传",confirm.call_args.args[0])
+        self.assertIn("交付文件",confirm.call_args.args[0])
+        chat.desktop_clear_records.assert_called_once_with(chat.desktop_clear_preview.return_value)
+        with patch.object(ui,"confirm",side_effect=lambda _:setattr(window,"chat",Mock()) or True):
+            ui.clear_history()
+        window.chat.desktop_clear_records.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get("WXCODEX_TRAY_INTEGRATION")=="1","requires Windows")
+    def test_search_worker_coalesces_input_and_drops_stale_rows(self):
+        import desktop
+        import threading
+        import test_tasks as fixtures
+        t=fixtures.TaskRelayTests()
+        self.addCleanup(t.doCleanups)
+        t.setUp()
+        t.relay.poll()
+        root=tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        release=threading.Event()
+        started=threading.Event()
+        self.addCleanup(release.set)
+        window=Mock(root=root,chat=t.tasks,bound=True,count=0,hub=None,last_poll=time.time(),u=round)
+        ui=desktop.Workbench(window)
+        errors=[]
+        root.report_callback_exception=lambda typ,error,tb:errors.append(typ.__name__)
+        calls=[]
+        def slow(query,page):
+            calls.append((query,threading.current_thread()))
+            if not query:
+                started.set()
+                release.wait(3)
+            return [dict(t.row,title=query or "old")]
+        t.catalog.list.side_effect=slow
+        def pump(done):
+            end=time.monotonic()+4
+            while not done() and time.monotonic()<end:
+                root.update()
+                time.sleep(.005)
+            self.assertTrue(done(),errors)
+        ui.show_tab(2)
+        pump(started.is_set)
+        for word in ("项","项目","项目名"):
+            ui.search.set(word)
+            root.update()
+        self.assertEqual(ui.rows,[])
+        release.set()
+        pump(lambda:ui.session_search.applied==("项目名",1))
+        self.assertEqual([q for q,_ in calls],["","项目名"])
+        self.assertNotIn(threading.current_thread(),[th for _,th in calls])
+        self.assertEqual(ui.rows[0][1][0],"项目名")
+        ui.search.set("旧账号")
+        window.chat=None
+        ui.sync(True)
+        self.assertEqual(ui.rows,[])
+        self.assertIsNone(ui.session_search.timer)
+        ui.show_tab(1)
+        self.assertFalse(errors)
 
     def test_restart_budget_and_normal_exit(self):
         normal=Mock(return_value=0)
@@ -149,6 +223,7 @@ assert events==['show','startup'] and w.stop.is_set() and not w.tray.hwnd
                 root.update()
                 self.assertEqual(root.state(),"withdrawn")
                 self.assertTrue(window.tray.registered)
+                window.last_poll=time.time()
                 window.display("ready")
                 window.chat=Mock(root=Path(r"D:\Demo\Studio"),blocked=False)
                 window.chat.stopped.return_value=False

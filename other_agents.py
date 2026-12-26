@@ -8,6 +8,7 @@ import threading
 import uuid
 
 from codex_agent import Agent, _SYSTEM_ENV, _TIMEOUT, _Tree
+from codex_session import NotStarted, ProviderFailure
 
 
 @lru_cache(maxsize=8)
@@ -101,25 +102,35 @@ class OtherAgent(Agent):
                 self._starting = True
             try:
                 return self._turn(text)
+            except (NotStarted,ProviderFailure):
+                raise
             except Exception:
                 hint = ("DeepSeek 密钥、余额及 Claude Code 安装" if self._key
                         else "Claude Code 安装和本机登录")
-                raise RuntimeError(self._stopped or f"任务未完成，请检查{hint}、会话和目录权限。") from None
+                raise ProviderFailure(self._stopped or f"未收到有效结果，任务可能已执行。请先在电脑端核对 {hint}。") from None
 
             finally:
                 with self._lock:
                     self._starting = False
 
     def _turn(self, text):
-        command, env = self._launch()
+        try:
+            command, env = self._launch()
+        except FileNotFoundError:
+            raise NotStarted("任务未启动。请在电脑端安装带有效签名的 Claude Code。") from None
+        except OSError:
+            raise NotStarted("任务未启动。无法准备 Claude Code 本机配置，请检查运行权限。") from None
         with self._lock:
             self._starting = False
             if self._closed or self._stopped:
                 raise RuntimeError
-            proc = subprocess.Popen(command, shell=False, cwd=self.root, env=env,
-                                    creationflags=subprocess.CREATE_NO_WINDOW,
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL)
+            try:
+                proc = subprocess.Popen(command, shell=False, cwd=self.root, env=env,
+                                        creationflags=subprocess.CREATE_NO_WINDOW,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL)
+            except OSError:
+                raise NotStarted("任务未启动。Windows 无法启动 Claude Code，请检查本机安装。") from None
             try:
                 tree = self._tree = _Tree(proc)
             except Exception:
@@ -127,7 +138,7 @@ class OtherAgent(Agent):
                 proc.wait()
                 proc.stdin.close()
                 proc.stdout.close()
-                raise
+                raise NotStarted("Windows 无法管理 Claude Code 进程，任务未启动。") from None
         timer = threading.Timer(_TIMEOUT, self._expire, (tree,))
         timer.daemon = True
         try:
@@ -139,6 +150,20 @@ class OtherAgent(Agent):
                     pass
             output, _ = proc.communicate(text.encode("utf-8"))
             result = json.loads(output)
+            if result.get("is_error") or proc.returncode:
+                code=result.get("error")
+                if isinstance(code,dict):
+                    code=code.get("type") or code.get("code")
+                name="DeepSeek" if self._key else "Claude Code"
+                if code in ("authentication_failed","authentication_error","unauthorized","invalid_api_key"):
+                    action="检查 API 密钥" if self._key else "重新登录"
+                    raise ProviderFailure(f"{name} 验证失败，请在电脑上{action}。")
+                if code in ("rate_limit","rate_limit_error","overloaded_error"):
+                    raise ProviderFailure(f"{name} 请求受限，请稍后再试。")
+                if code in ("billing_error","insufficient_balance","quota_exceeded"):
+                    raise ProviderFailure(f"{name} 可用额度不足，请核对余额或限额。")
+                if code in ("connection_error","network_error","timeout"):
+                    raise ProviderFailure(f"{name} 网络中断，任务可能已执行。请先核对本机记录。")
             if (proc.returncode or result.get("type") != "result" or result.get("is_error")
                     or result.get("subtype") != "success" or not isinstance(result.get("result"), str)
                     or not result["result"].strip()):

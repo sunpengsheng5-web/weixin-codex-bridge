@@ -37,31 +37,60 @@ class Ledger:
         self.data.setdefault("next", 1)
         self.data.setdefault("limit", 0)
         self.data.setdefault("keep", True)
+        # A reservation surviving a crash is unknown, never a free retry.
+        self.pending = set()
 
     def budget(self):
         day = today()
         if self.data.get("day") != day:
-            self.data.update(day=day, counts={})
+            self.data.update(day=day, counts={}, attempted=0, submitted=0)
+            self.pending.clear()
         counts = self.data["counts"].copy()
         used = sum(counts.values())
         limit = self.data["limit"]
+        submitted = self.data.get("submitted", 0)
+        reserved = len(self.pending)
         return dict(day=day, counts=counts, used=used, limit=limit,
+                    attempted=self.data.get("attempted", used), submitted=submitted,
+                    reserved=reserved, unknown=max(0, used-submitted-reserved),
                     exhausted=bool(limit and used >= limit), keep=self.data["keep"])
 
     def begin(self, row, provider, source, route, title):
         # The caller checks the cap while holding the same lock, then persists
         # this reservation before starting a model. A crash cannot lose a count.
-        self.budget()
+        budget = self.budget()
+        self.data["attempted"] = budget["attempted"] + 1
         counts = self.data["counts"]
         counts[provider] = counts.get(provider, 0) + 1
         row["attempt"] = dict(number=self.data["next"], started=time.time(),
+                              day=budget["day"], submission="reserved",
                               source=source, provider=provider, scope=scope(route),
                               title=" ".join(title.split())[:240] or "附件任务")
+        self.pending.add(self.data["next"])
         self.data["next"] += 1
 
-    def finish(self, row):
+    def settle(self, row, state):
+        """Release only a *confirmed* pre-submit failure, on its original day."""
+        attempt = row["attempt"]
+        if attempt.get("submission") != "reserved":
+            return
+        attempt["submission"] = state
+        self.pending.discard(attempt["number"])
+        if attempt["day"] != self.data["day"]:
+            return
+        if state == "submitted":
+            self.data["submitted"] = self.data.get("submitted", 0) + 1
+        elif state == "not_started":
+            counts = self.data["counts"]
+            key = attempt["provider"]
+            counts[key] = max(0, counts.get(key, 0)-1)
+
+    def finish(self, row, *, archived=False):
         if self.data["keep"] and "attempt" in row:
-            self.completed.append(self.describe(row, sent=True))
+            item=self.describe(row, sent=not archived)
+            if archived:
+                item.update(delivery="仅本机",scope=None)
+            self.completed.append(item)
             self.completed.sort(key=lambda item: item["number"], reverse=True)
             del self.completed[HISTORY_SIZE:]
 

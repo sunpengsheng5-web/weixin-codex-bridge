@@ -152,3 +152,52 @@ class RoundTripTest(unittest.TestCase):
             turns = peer.request("thread/read", threadId=tid, includeTurns=True)["thread"]["turns"]
             self.assertEqual([turn["status"] for turn in turns], ["completed"] * 4)
             _workspace(peer.request("thread/resume", **base), root)
+
+
+    def test_new_thread_survives_missing_start_confirmation(self):
+        chat=self.chat
+        original=_Client.request
+        accepted=[]
+
+        def drop_ack(client, method, **params):
+            response=original(client,method,**params)
+            if method=="turn/start":
+                tid=params["threadId"]
+                accepted.append(tid)
+                self.assertEqual(chat.tasks.thread_id,tid)
+                end=next(m for m in client.events() if m.get("method")=="turn/completed")
+                self.assertEqual(end["params"]["turn"]["status"],"completed")
+                raise EOFError
+            return response
+
+        with patch.object(_Client,"request",drop_ack):
+            chat.command("first response")
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(accepted,[chat.tasks.thread_id])
+        self.assertIn("未重复提交",chat.client.sent[-1][2])
+        chat.command("manual follow up")
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(chat.tasks.thread_id,accepted[0])
+        self.assertIn(b'test-reply-1',self.requests[-1])
+
+    def test_changed_project_requires_one_origin_choice(self):
+        chat=self.chat
+        chat.command("in A")
+        tid=chat.tasks.thread_id
+        with desktop_peer(self.env) as peer:
+            options=dict(threadId=tid,cwd=str(chat.project),runtimeWorkspaceRoots=[str(chat.project)])
+            peer.request("thread/resume",**options,sandbox="workspace-write",approvalPolicy="never",excludeTurns=True)
+            peer.request("turn/start",**options,input=[dict(type="text",text="moved to B")])
+            end=next(m for m in peer.events() if m.get("method")=="turn/completed")
+            self.assertEqual(end["params"]["turn"]["status"],"completed")
+        chat.command("follow-up")
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(Path(chat.tasks.catalog.get(tid)["cwd"]),chat.project)
+        self.assertEqual(chat.tasks.desktop_snapshot()["held"],1)
+        chat.command("1")
+        self.assertEqual(len(self.requests),3)
+        self.assertEqual(chat.tasks.thread_id,tid)
+        self.assertEqual(chat.tasks.root,chat.project)
+        self.assertIn(b"test-reply-2",self.requests[-1])
+        self.assertIn(b"follow-up",self.requests[-1])
+        self.assertEqual(Path(chat.tasks.catalog.get(tid)["cwd"]),chat.project)

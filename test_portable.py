@@ -11,6 +11,23 @@ import resident
 
 
 class PortableTests(unittest.TestCase):
+    def test_one_version_for_handshake_desktop_and_installer(self):
+        from app_version import VERSION
+        import build_portable as build
+        import codex_session
+        import desktop
+        rev="5"*40
+        self.assertEqual({VERSION,build.VERSION,desktop.VERSION,codex_session.VERSION,frozen_entry.VERSION},{VERSION})
+        info=build.resource({"commit":rev})
+        self.assertIn(VERSION,info)
+        self.assertIn(rev,info)
+        installer=build.pin_installer((build.ROOT/"install.ps1").read_text("utf-8-sig"),
+            dict(tag="v"+VERSION,commit=rev,bytes=123456,sha256="1"*64,treeSha256="2"*64))
+        for entry in ["v"+VERSION,rev,"123456","1"*64,"2"*64]:
+            self.assertIn(entry,installer)
+        self.assertIn("v"+VERSION,(build.ROOT/"docs/preview.md").read_text("utf-8"))
+        self.assertIn("v"+VERSION,(build.ROOT/"README.md").read_text("utf-8"))
+
     def test_self_test_cannot_launch(self):
         with tempfile.TemporaryDirectory() as temp:
             report = Path(temp) / "report.json"

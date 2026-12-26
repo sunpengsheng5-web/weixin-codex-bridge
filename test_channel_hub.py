@@ -186,3 +186,50 @@ class HubTests(TestCase):
         release.set()
         self.assertFalse(bot.receive("one","3","third"))
         self.assertEqual(self.chat.channel_message.call_count,1)
+
+    def test_manual_account_requires_matching_private_code_and_owner(self):
+        hub=self.hub
+        hub.configure('telegram',dict(owner_id="first",token="old"))
+        old=self.adapter(hub)
+        origin=hub.profiles['telegram']['route']
+        pending=LocalAdapter({})
+        hub.factory=lambda _:lambda config:pending
+        code=hub.configure("telegram",dict(owner_id="second",token="new"),verify_owner=True)
+        self.assertTrue(pending.ready.wait(2))
+        self.assertEqual(len(code),6)
+        self.assertFalse(pending.receive("first","1",code))
+        self.assertFalse(pending.receive("second","2","wrong"))
+        self.assertTrue(hub.can_execute(origin))
+        self.assertIsNotNone(hub.challenge('telegram'))
+        self.chat.stage_channel.assert_not_called()
+        self.assertTrue(pending.receive("second","3",code))
+        self.assertIsNone(hub.challenge('telegram'))
+        self.assertFalse(hub.owns(origin))
+        self.assertFalse(old.receive("first","4","继续"))
+        self.assertFalse(pending.receive("second","3",code))
+        self.chat.stage_channel.assert_not_called()
+        self.assertTrue(pending.receive("second","5","新建一个项目"))
+        self.wait_for(lambda:self.chat.channel_message.called)
+        self.assertNotIn(code,str(self.emit.mock_calls))
+
+    def test_read_only_persists_and_revokes_old_route_immediately(self):
+        hub=self.hub
+        hub.configure('telegram',dict(owner_id="one",token="old"))
+        original=self.adapter(hub)
+        route=hub.profiles['telegram']['route']
+        self.assertTrue(hub.can_execute(route))
+        hub.change_access('telegram','status')
+        self.assertFalse(hub.owns(route))
+        self.assertFalse(original.receive("one","1","删除"))
+        from bridge import dpapi
+        import json
+        legacy=json.loads(dpapi(hub.path.read_bytes(),True))
+        self.assertNotIn("telegram",legacy["profiles"])
+        self.assertIn("telegram",legacy["status_profiles"])
+        hub.close()
+        restored=self.load()
+        self.adapter(restored)
+        route=restored.profiles['telegram']['route']
+        self.assertTrue(restored.owns(route))
+        self.assertFalse(restored.can_execute(route))
+        self.assertEqual(restored.details()['telegram']['access'],"status")

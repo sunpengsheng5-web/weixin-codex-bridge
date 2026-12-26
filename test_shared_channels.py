@@ -103,7 +103,11 @@ class SharedChannels(unittest.TestCase):
         self.tasks.flush_results()
         self.assertFalse(self.chat.client.sent or self.hub.sent)
         self.assertEqual(self.tasks.desktop_snapshot()["calls"], 1)
-        self.assertEqual(self.tasks.desktop_snapshot()["outbox"], 1)
+        self.assertEqual(self.tasks.desktop_snapshot()["outbox"], 0)
+        self.assertEqual(self.tasks.desktop_records()[0]["delivery"],"仅本机")
+        self.restart()
+        self.assertEqual(self.tasks.desktop_snapshot()["outbox"], 0)
+        self.assertFalse(self.hub.sent)
         self.assertFalse(self.tasks.channel_message("first", "3", "状态"))
 
     def test_attachments_and_schedules_stay_in_wechat(self):
@@ -144,9 +148,42 @@ class SharedChannels(unittest.TestCase):
     def test_wechat_lifecycle_and_queued_restart(self):
         self.tasks.connection(False)
         self.submit("first", "a", "等待恢复")
-        self.assertFalse(self.tasks.process(*self.tasks.request(self.tasks.journal.by_state("waiting")[0])))
+        self.assertTrue(self.tasks.pending.empty())
+        self.assertIn("主账号",self.hub.sent[-1][1])
         self.chat.agent.assert_not_called()
         self.restart()
+        self.tasks.tick()
+        self.assertIn("继续",self.hub.sent[-1][1])
+        self.submit("first","b","继续")
         self.chat.process_next()
-        self.assertEqual(self.hub.sent, [("first", "模拟结果")])
+        self.assertEqual(self.hub.sent[-1], ("first", "模拟结果"))
         self.assertFalse(self.chat.client.sent)
+
+    def test_status_only_cannot_view_history_or_control_other_work(self):
+        self.hub.can_execute=lambda route:route=="first"
+        self.chat.receive("排队保留")
+        for n,cmd in enumerate(["状态","停止","清空队列","上次结果","发文件 xxx","1","切换目录 C:\\"]):
+            self.submit("second",str(n),cmd)
+            reply=self.hub.sent[-1][1]
+            self.assertIn("仅查看状态",reply)
+            self.assertNotIn(str(self.tasks.root),reply)
+            self.assertNotIn("排队保留",reply)
+        self.assertEqual(self.tasks.pending.qsize(),1)
+        self.assertFalse(self.chat.agent.called)
+        self.chat.process_next()
+        self.assertEqual(self.tasks.calls,1)
+
+    def test_archive_one_result_without_readdressing_or_resend(self):
+        self.hub.failed.add("first")
+        self.command("first","1","生成")
+        self.command("first","2","生成")
+        self.tasks.desktop_discard_delivery(2)
+        self.assertEqual(self.tasks.desktop_snapshot()["outbox"],1)
+        self.assertEqual(self.tasks.desktop_records()[0]["delivery"],"仅本机")
+        self.hub.failed.clear()
+        self.restart()
+        self.tasks.tick()
+        self.assertEqual(self.hub.sent,[("first","模拟结果")])
+        self.submit("first","3","结果 2")
+        self.assertNotIn("模拟结果",self.hub.sent[-1][1])
+        self.assertEqual(self.chat.agent.call_count,1)

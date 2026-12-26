@@ -52,6 +52,7 @@ class ProjectTests(unittest.TestCase):
         target=self.chat.base/"网站"
         target.mkdir()
         self.rows.append((target,2))
+        self.chat.row.update(cwd=str(target))
         self.chat.catalog.latest_for_project.return_value=dict(self.chat.row,cwd=str(target))
         for message,task in (("回到网站项目，接着整理周报","接着整理周报"),
                              ("接着上次的网站会话，检查构建","检查构建")):
@@ -88,6 +89,7 @@ class ProjectTests(unittest.TestCase):
         for target in targets:
             target.mkdir(parents=True)
             self.rows.append((target,2))
+        self.chat.row.update(cwd=str(targets[1]))
         self.chat.catalog.latest_for_project.return_value=dict(self.chat.row,cwd=str(targets[1]))
         self.assertIn("多个匹配",self.command("接着上次的网站会话，检查构建"))
         self.tasks.channel_message("first","a","2")
@@ -196,7 +198,7 @@ class ProjectTests(unittest.TestCase):
         self.command("项目列表")
         self.chat.receive("状态")
         self.command("10")
-        self.assertEqual(self.tasks.root, self.chat.default)
+        self.assertEqual(self.tasks.root, self.paths[9])
         self.chat.agent.assert_not_called()
 
     def test_no_menu_or_model_output_binding(self):

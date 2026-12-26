@@ -20,6 +20,7 @@ auth.json
 *.key
 *.pfx
 build/
+/build-info.json
 dist/
 .vscode/
 .idea/

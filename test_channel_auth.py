@@ -142,8 +142,14 @@ class AppearanceTests(unittest.TestCase):
             dialog=self.root.grab_current()
             self.win.hub.configure.assert_not_called()
             footer=dialog.winfo_children()[0].winfo_children()[-1]
-            next(c for c in footer.winfo_children() if isinstance(c,desktop.Button) and c.text=="允许接入").invoke()
-            self.win.hub.configure.assert_called_once_with("feishu",config)
+            self.win.hub.pending_delivery.return_value=0
+            self.win.hub.configure.return_value=None
+            choose=next(c for c in footer.winfo_children() if isinstance(c,desktop.Button) and c.text=="选择权限")
+            with patch("desktop.messagebox.askyesnocancel",side_effect=[None,False]):
+                choose.invoke()
+                self.win.hub.configure.assert_not_called()
+                choose.invoke()
+            self.win.hub.configure.assert_called_once_with("feishu",config,access="status",verify_owner=False)
             job.stop.set.assert_called_once()
 
     def test_close_ignores_late_registration(self):

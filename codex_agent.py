@@ -13,7 +13,7 @@ import tomllib
 from typing import NamedTuple
 import uuid
 
-from codex_session import (SessionBusy, StartupInterrupted, TurnDisconnected, TurnFailed,
+from codex_session import (NotStarted, SessionBusy, StartupInterrupted, TurnDisconnected, TurnFailed,
                            WorkspaceMismatch, turn_events)
 
 
@@ -227,6 +227,8 @@ class Agent:
         self.thread_id = _thread(thread_id)
         self._background = background
         self.progress = progress
+        self.on_binding = None
+        self.before_resume = None
         self.tool_activity = None
         self._lock = threading.RLock()
         self._serial = threading.Lock()
@@ -272,7 +274,7 @@ class Agent:
             kind = event.get("type")
             item = event.get("item") or {}
             tool = item.get("type")
-            if kind == "thread.started":
+            if kind in ("thread.prepared", "thread.started"):
                 current = _thread(event.get("thread_id"))
                 if not current or (requested and current != requested):
                     raise ValueError
@@ -280,7 +282,10 @@ class Agent:
                     if self._stopped:
                         break
                     self.thread_id = current
-                    ready = True
+                    ready = kind == "thread.started"
+                # Never hold the agent lock while calling back into Tasks.
+                if self.on_binding:
+                    self.on_binding(current, event.get("turn_id"))
             elif kind in ("item.started", "item.completed") and tool in _PROGRESS:
                 key = item.get("id") or tool
                 if kind == "item.started":
@@ -321,7 +326,7 @@ class Agent:
                 self.tool_activity = None
             try:
                 return self._run(text.strip() or "请分析这张图片。", images)
-            except (SessionBusy, StartupInterrupted, TurnDisconnected, TurnFailed, WorkspaceMismatch):
+            except (SessionBusy, StartupInterrupted, TurnDisconnected, TurnFailed, WorkspaceMismatch, NotStarted):
                 if self._stopped:
                     raise RuntimeError(self._stopped) from None
                 raise
@@ -335,12 +340,17 @@ class Agent:
             if self._closed:
                 raise ValueError
             requested = self.thread_id
-            command = _command(self.root, requested, images) if self._background else _server_command()
-            proc = subprocess.Popen(
-                command, cwd=Path(command[0]).parent, shell=False,
-                creationflags=subprocess.CREATE_NO_WINDOW, env=_environment(),
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            )
+            try:
+                command = _command(self.root, requested, images) if self._background else _server_command()
+                proc = subprocess.Popen(
+                    command, cwd=Path(command[0]).parent, shell=False,
+                    creationflags=subprocess.CREATE_NO_WINDOW, env=_environment(),
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+            except FileNotFoundError:
+                raise NotStarted("任务未启动。请在电脑端安装或更新带有效签名的 Codex。") from None
+            except OSError:
+                raise NotStarted("任务未启动。Windows 无法启动 Codex，请检查本机运行权限。") from None
             try:
                 tree = self._tree = _Tree(proc)
             except Exception:
@@ -348,7 +358,7 @@ class Agent:
                 proc.wait()
                 proc.stdin.close()
                 proc.stdout.close()
-                raise
+                raise NotStarted("Windows 无法管理 Codex 进程，任务未启动。") from None
         timer = threading.Timer(_TIMEOUT, self._expire, (tree,))
         timer.daemon = True
         try:
@@ -360,6 +370,8 @@ class Agent:
                 if proc.wait() != 0:
                     raise ValueError
             else:
+                if requested and self.before_resume:
+                    self.before_resume()
                 events = turn_events(proc, self.root, requested, text, images)
                 reply = self._consume(events, requested)
                 proc.stdin.close()

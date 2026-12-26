@@ -1,0 +1,235 @@
+"""Owner commands, menu receipts and local queries. No model/provider imports."""
+import re
+import secrets
+
+from project_picker import ProjectPicker
+from task_recovery import route as route_of
+
+PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
+SESSION_SWITCH = ("切换","切换会话","继续会话","/resume")
+SESSION_LIST = ("会话","会话列表","/sessions","搜索","/search")
+SESSION_COMMANDS = (*SESSION_SWITCH,*SESSION_LIST,"历史","/history")
+
+HELP = r"""直接发任务即可操作本机 Codex，例如「在当前目录创建一个汇总表，写好后检查能否打开」。
+
+会话
+会话 / 会话 2 / 搜索 关键词
+回复编号接续 / 历史 3 / 新对话
+项目
+说「切到网站项目」或「去网站项目，检查最近的修改」
+接续最近的会话可说「回到网站项目，接着整理周报」
+发「项目」后，直接回编号也可以切换
+目录 / 目录 D:\Projects
+切换目录 D:\Projects\demo
+文件
+直接发图片或文件，随后发处理要求。
+发文件 路径
+交付 任务描述（将本次新生成的文件发回微信）
+进度和管理
+任务记录 / 结果 3 / 今日用量
+状态 / 停止 / 清空队列 / 上次结果 / 补发结果
+定时 每天 09:00 任务内容
+定时 10分钟后 任务内容
+定时列表 / 定时记录 / 取消定时 编号 / 补做 编号
+
+只处理扫码账号的私聊。定时任务需电脑保持唤醒，程序在线。"""
+
+CHANNEL_HELP = """本渠道与微信共用当前目录、会话和任务队列。
+发送文字即可执行任务。发「项目」「会话」选择目标，「新对话」开启新会话。
+任务记录 / 结果 3 / 今日用量
+状态 / 停止 / 清空队列 / 上次结果 / 补发结果
+附件、文件交付和定时任务请使用微信。"""
+CHANNEL_ONLY = "本渠道仅支持文字。附件、文件交付和定时任务请使用微信。"
+
+
+SWITCH = (*SESSION_SWITCH,"切换目录","切换项目","/cd")
+BLOCKED = "未切换，任务未执行。说「切到项目名」或发「项目」选择，再发送任务。"
+
+
+def progress_query(text):
+    """Only a standalone check-in is a control. Keep requests with a subject or a second action."""
+    if len(text)>64:
+        return False
+    cmd="".join(text.split())
+    if re.fullmatch(r"[?？]+",cmd):
+        return True
+    cmd=cmd.rstrip("?？!！。.…")
+    return bool(re.fullmatch(
+        r"(?:(?:请问|问一下|看一下|查一下|看看)[，,]?)?(?:现在|目前)?"
+        r"(?:(?:上|前)一(?:条|个)(?:的?任务)?|刚才(?:那个|的)?(?:任务)?|这个任务|任务)?"
+        r"(?:(?:状态|进度|进展)(?:呢|如何|怎么样了?|到哪(?:一步|里)?了)?"
+        r"|(?:已经)?(?:(?:做|弄|处理|执行|跑|查|搞)?(?:好|完)|完成|结束|搞定|卡住?|卡死"
+        r"|有结果|出结果|结果出来|查到)(?:了?没(?:有)?|了?[吗嘛么])"
+        r"|(?:还没|有没有)(?:做完|好|完成|结果|查到)(?:[吗么啊])?"
+        r"|(?:还在|正在)(?:工作|处理|执行|运行|跑|做|查)(?:中)?[吗么]"
+        r"|(?:做|执行|进行|处理)?到哪(?:一步|里|儿)?了|怎么样了|咋样了"
+        r"|还(?:需)?要多久|还得多久|多久了|什么时候(?:能)?(?:好|完成|做完|结束))",cmd))
+
+
+def last_query(text):
+    return bool(re.fullmatch(
+        r"(?:请)?(?:帮我|给我)?(?:查看|看一下|看看|发一下)?(?:上次|上一个|上一条|刚才)的?(?:任务)?结果[?？。！!]*",
+        text))
+
+
+def is_switch(text):
+    words=text.split()
+    return bool(words and words[0] in SWITCH) or text.strip() in (
+        "/new","新对话","新会话","清空上下文")
+
+
+class Router:
+    def picker(self,ctx):
+        route=route_of(ctx)
+        if route is None:
+            return self.projects
+        with self.lock:
+            if route not in self.channel_projects:
+                self.channel_projects[route]=ProjectPicker()
+            return self.channel_projects[route]
+
+    @staticmethod
+    def transient_command(cmd):
+        """Old choices and immediate controls must never be submitted to a model."""
+        return (not cmd or cmd.isdecimal() or progress_query(cmd) or last_query(cmd)
+                or cmd in ("继续","确认","取消","放弃","待确认","跟随","留在原目录","允许","发送",
+                           "停止","取消任务","停止任务","/stop","清空队列","/clearqueue",
+                           "用量","今日用量","今天用了多少次","/usage","/status","补发结果",
+                           "上次结果","任务记录","最近任务","最近的任务","/tasks","帮助","菜单","/help","/start")
+                or cmd.split()[0] in ("取消定时","定时记录","历史","/history","结果","任务结果","查看结果")
+                or bool(re.fullmatch(r"补做\s*[#＃]?\d*",cmd))
+                or bool(re.fullmatch(r"(?:切换|切换会话|继续会话|/resume)\s+\d+",cmd)))
+
+    def dispatch(self,text,ctx,items,*,key=None):
+        if self.stopped():
+            raise RuntimeError("任务服务已停止。")
+        key=key or secrets.token_hex(16)
+        with self.lock:
+            if key in self.journal.rows:
+                return
+            route=route_of(ctx)
+            if not self.can_execute(route):
+                return
+            if route is None:
+                self.context=ctx
+        if not items and self.holds.handle(text.strip(),ctx,key):
+            return
+        cmd=text.strip()
+        retry=re.fullmatch(r"补做\s*[#＃]?([0-9]{0,12})",cmd)
+        if not items and (retry or cmd=="定时记录"):
+            if route is not None:
+                response=CHANNEL_ONLY
+            elif retry:
+                with self.lock:
+                    if self.provider!="codex" or self.blocked or self.reselect or not self.online.is_set():
+                        response="请先连接微信并选中原 Codex 项目，任务未补做。"
+                    else:
+                        response=self.jobs.retry_once(retry[1],self.root)
+                        self.wake.set()
+            else:
+                recent=self.jobs.events()[:8]
+                response="\n".join(f"#{e['id']}  {e['when'][5:16].replace('T',' ')}  {e['state']}"
+                                  + (f" ×{e['count']}" if e["count"]>1 else "") for e in recent)
+                response=response or "暂无定时记录。"
+            self.control(key,ctx,response)
+            return
+        if not items and (cmd=="/status" or progress_query(cmd)):
+            self.control(key,ctx,self.report(ctx,brief=cmd not in ("状态","/status")),status=True)
+            return
+        if not items and not route and cmd in ("取消","取消附件","放弃","停止") and not self.active and not self.session_wait:
+            with self.lock:
+                clear=bool(self.incoming or self.attachment_error)
+                if clear:
+                    self.incoming.clear()
+                    self.attachment_error=False
+                    self.store()
+            if clear:
+                self.control(key,ctx,"已取消待处理的附件。")
+                return
+        with self.lock:
+            picker=self.picker(ctx)
+            receipt=picker.received()
+            if not items and cmd.isdecimal() and not picker.menu and (picker.sessions or any(
+                    r["state"] in ("waiting","running") and route_of(r["ctx"])==route
+                    and r["text"].strip().partition(" ")[0] in SESSION_LIST
+                    for r in self.journal.rows.values())):
+                text="切换 "+cmd
+        if route is None:
+            self.activity("微信",f"收到 {len(items)} 个附件" if items else "收到文字消息")
+        else:
+            self.activity("任务","其他渠道收到文字消息")
+        cmd=text.strip()
+        if not items and cmd in ("用量","今日用量","今天用了多少次","/usage"):
+            self.reply(ctx,self.usage_report())
+            return
+        lookup=re.fullmatch(r"(?:结果|任务结果|查看结果)\s*[#＃]?([0-9]{1,12})",cmd)
+        if not items and (lookup or cmd in ("任务记录","最近任务","最近的任务","/tasks")):
+            with self.lock:
+                response=self.ledger.recent(self.journal,self.provider,route,
+                                            int(lookup[1]) if lookup else None)
+            self.reply(ctx,response)
+            return
+        if route is not None and (items or re.match(
+                r"^(?:定时列表|取消定时|定时|发文件|回传|/sendfile|交付|/deliver)(?:\s|$)",cmd)):
+            self.control(key,ctx,CHANNEL_ONLY)
+            return
+        if not items:
+            if re.match(r"^取消定时(?:\s|$)",cmd):
+                with self.lock:
+                    response=self.jobs.command(cmd,self.root)
+                    if self.active_job and re.fullmatch(
+                            r"取消定时\s+[#＃]?"+self.active_job["id"],cmd):
+                        response="已取消后续计划。本次仍在运行，发送「停止」可请求停止。"
+                self.control(key,ctx,response)
+                return
+            if cmd in ("帮助","菜单","/help","/start"):
+                if self.provider=="codex":
+                    self.reply(ctx,HELP if route is None else CHANNEL_HELP)
+                else:
+                    self.reply(ctx,f"当前智能体为 {PROVIDERS[self.provider]}。直接发送文字即可执行任务。\n"
+                                   "项目 / 新对话 / 状态 / 停止 / 清空队列 / 上次结果 / 补发结果\n"
+                                   "已有 Codex 会话和新建定时任务请先切换到 Codex。")
+                return
+            if cmd in ("停止","取消任务","停止任务","/stop"):
+                with self.lock:
+                    # The waiting row itself will acknowledge cancellation on its route.
+                    deferred=self.session_wait is not None and self.wait_route==route
+                    response=self.desktop_stop()
+                if not deferred:
+                    self.control(key,ctx,response)
+                return
+            if cmd in ("清空队列","/clearqueue"):
+                self.control(key,ctx,self.desktop_clear())
+                return
+            if cmd=="补发结果":
+                with self.lock:
+                    waiting_delivery=any(route_of(row["ctx"])==route
+                                         for row in self.journal.by_state("outbox"))
+                    if waiting_delivery:
+                        self.retry_routes.add(route)
+                if not waiting_delivery:
+                    self.reply(ctx,"没有待回传的结果。")
+                else:
+                    self.retry.set()
+                    self.wake.set()
+                return
+            if last_query(cmd):
+                with self.lock:
+                    last=self.last_result if route is None else self.channel_results.get(route)
+                self.reply(ctx,last or "还没有可查看的任务结果。")
+                return
+        if len(text)>32000 or len(items)>6:
+            if is_switch(text):
+                with self.lock:
+                    self.reselect=True
+                    self.store()
+            self.notice_result(key,ctx,"一次最多接收 32,000 个字符和 6 个附件。请分开发送。")
+            return
+        if self.results_full(route):
+            self.notice_result(key,ctx,"待回传结果过多，本条未执行。请补发结果或在电脑上放弃回传。")
+            return
+        if not self.enqueue(key,text,ctx,items,receipt=receipt):
+            self.notice_result(key,ctx,BLOCKED if is_switch(text) else "已有 15 条消息排队，本条未执行。请稍后重发。")
+            return
+        if self.active or self.session_wait:
+            self.reply(ctx,"已排队。")

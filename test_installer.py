@@ -5,9 +5,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+import re
 
 ROOT = Path(__file__).resolve().parent
 SCRIPT = ROOT / "install.ps1"
+if os.environ.get("WEIQIAO_VERIFY_CANDIDATE")=="1":
+    from app_version import VERSION
+    SCRIPT=ROOT/"dist"/("release-v"+VERSION)/"install-preview.ps1"
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows PowerShell required")
@@ -15,7 +19,8 @@ class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(TemporaryDirectory(prefix="微桥 install ")))
         self.home = self.base / "Programs" / "Weiqiao"
-        self.target = self.home / "v0.3.0"
+        version=re.search(r"\$version = '(v[0-9.a-z-]+)'",SCRIPT.read_text("utf-8-sig"))[1]
+        self.target = self.home / version
         self.env = dict(os.environ, LOCALAPPDATA=str(self.base), APPDATA=str(self.base),
                         WQ_INSTALL_SCRIPT=str(SCRIPT))
 
@@ -47,6 +52,10 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(list(self.home.glob(".install-*")))
 
     def test_transient_download_retries_and_rejects_truncated_zip(self):
+        # Exercise download fallback even when testing a preview beside its ZIP.
+        standalone=self.base/"standalone.ps1"
+        standalone.write_bytes(SCRIPT.read_bytes())
+        self.env["WQ_INSTALL_SCRIPT"]=str(standalone)
         output = self.run_ps(r"""
 function Invoke-WebRequest([string]$Uri,[string]$OutFile,[switch]$UseBasicParsing,[int]$TimeoutSec) {
     if (!$Uri.StartsWith('https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/')) {
@@ -73,7 +82,52 @@ finally { $guard.Dispose() }
         self.assertIn("ALREADY_RUNNING", output)
         self.assertFalse(self.home.exists())
 
-    @unittest.skipUnless(os.environ.get("WEIQIAO_TEST_ZIP"), "requires published portable ZIP")
+    @unittest.skipUnless(os.environ.get("WEIQIAO_VERIFY_CANDIDATE")=="1"
+                         and os.environ.get("WEIQIAO_PREVIOUS_ZIP") and os.environ.get("WEIQIAO_TEST_ZIP"),
+                         "requires previous and candidate ZIPs")
+    def test_previous_release_upgrade_keeps_owner_files_and_updates_verified_link(self):
+        self.env["WQ_PREVIOUS_INSTALLER"]=str(ROOT/"install.ps1")
+        output=self.run_ps(r"""
+. $env:WQ_PREVIOUS_INSTALLER -PackagePath $env:WEIQIAO_PREVIOUS_ZIP -NoShortcut -NoLaunch
+Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
+$previousExe = $exe
+$folder = Join-Path $env:LOCALAPPDATA 'WeixinCodexChat'
+[void][IO.Directory]::CreateDirectory($folder)
+foreach ($name in 'wechat.dat','example.jobs','example.channels','example.dat') {
+    [IO.File]::WriteAllText((Join-Path $folder $name),'sentinel')
+}
+function Invoke-WebRequest { throw 'preview installer should use the local ZIP' }
+. $env:WQ_INSTALL_SCRIPT -NoShortcut -NoLaunch
+Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
+$linkFile = Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter *.lnk
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($linkFile.FullName)
+if ($link.TargetPath -ne $exe -or $link.WorkingDirectory -ne $target -or $exe -eq $previousExe) {throw 'upgrade failed'}
+if (!(Test-Path -LiteralPath $previousExe -PathType Leaf)) {throw 'old installation removed'}
+function Test-WeiqiaoRunning { return $false }
+Restore-WeiqiaoShortcut $env:LOCALAPPDATA
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($linkFile.FullName)
+if ($link.TargetPath -ne $previousExe) {throw 'rollback failed'}
+Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($linkFile.FullName)
+if ($link.TargetPath -ne $exe) {throw 'failed to select the preview again'}
+foreach ($name in 'wechat.dat','example.jobs','example.channels','example.dat') {
+    if ([IO.File]::ReadAllText((Join-Path $folder $name)) -ne 'sentinel') {throw 'owner state changed'}
+}
+$other = Join-Path $env:SystemRoot 'System32\notepad.exe'
+$link.TargetPath = $other
+$link.Save()
+Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
+try { Restore-WeiqiaoShortcut $env:LOCALAPPDATA; throw 'unexpected restore' }
+catch { if ($_.Exception.Message -eq 'unexpected restore') { throw } }
+if ((New-Object -ComObject WScript.Shell).CreateShortcut($linkFile.FullName).TargetPath -ne $other) {
+    throw 'unrelated shortcut changed'
+}
+""")
+        self.assertEqual(output.count("SELF_TEST_OK"),2)
+        self.assertEqual(output.count("RESTORED"),1)
+        self.assertTrue((self.target/"Weiqiao.exe").is_file())
+
+    @unittest.skipUnless(os.environ.get("WEIQIAO_TEST_ZIP"), "requires portable ZIP")
     def test_real_package_reuse_isolation_and_interactive_handoff(self):
         self.env["WEIQIAO_TEST_ZIP"] = str(Path(self.env["WEIQIAO_TEST_ZIP"]).resolve(strict=True))
         output = self.run_ps(r"""
@@ -98,8 +152,9 @@ function Get-Process([int]$Id, $ErrorAction) {
     return [pscustomobject]@{Path=$exe}
 }
 $stateDir = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'WeixinCodexChat')
-foreach ($phase in 'qr','ready','network') {
-    @{supervisor=120;pid=121;stage=$phase} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stateDir.FullName 'status.json') -Encoding UTF8
+foreach ($phase in 'qr','ready','network','stale') {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    @{supervisor=120;pid=121;stage=$phase;timestamp=$now;last_poll=$now;connected=($phase -eq 'ready')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stateDir.FullName 'status.json') -Encoding UTF8
     Start-WeiqiaoApp $exe
 }
 """)

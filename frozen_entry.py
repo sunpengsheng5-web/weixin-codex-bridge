@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import traceback
+from app_version import VERSION, REVISION
 
 
 def _check():
@@ -87,10 +88,18 @@ def _check():
             finally:
                 if getattr(root, "_tclCommands", None) is not None:
                     root.destroy()
-        return {"ok": True, "channels": ["weixin", *FIELDS], "python": sys.version.split()[0]}
+        assert REVISION and desktop.VERSION==VERSION and desktop.REVISION==REVISION
+        return {"ok": True, "version":VERSION,"commit":REVISION,
+                "channels": ["weixin", *FIELDS], "python": sys.version.split()[0]}
 
 
 def main():
+    if sys.argv[1:2] == ["--status"] and len(sys.argv)==3:
+        from bridge import STATUS
+        from health import current_status
+        with Path(sys.argv[2]).open("x",encoding="utf-8") as report:
+            json.dump(current_status(STATUS),report)
+        return 0
     if sys.argv[1:2] == ["--self-test"]:
         try:
             result = _check()

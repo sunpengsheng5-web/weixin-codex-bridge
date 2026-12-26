@@ -80,6 +80,17 @@ class OtherAgents(unittest.TestCase):
         self.tree.stop.assert_called_once()
         self.assertIsNone(agent.thread_id)
 
+    def test_provider_errors_are_categorized_without_echoing_messages(self):
+        agent=OtherAgent(self.root,provider="deepseek",api_key="private-demo")
+        for code,label in [("authentication_failed","密钥"),("rate_limit_error","请求受限"),
+                           ("billing_error","额度"),("network_error","网络")]:
+            with self.subTest(code=code):
+                data=dict(type="result",is_error=True,error=dict(type=code,message="private-demo"))
+                self.proc.communicate.return_value=(json.dumps(data).encode(),None)
+                with self.assertRaisesRegex(RuntimeError,label) as exc:
+                    agent.ask("demo")
+                self.assertNotIn("private-demo",str(exc.exception))
+
     def test_reject(self):
         with self.assertRaises(RuntimeError):
             OtherAgent(self.root, provider="deepseek")

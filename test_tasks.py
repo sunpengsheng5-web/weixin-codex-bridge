@@ -41,7 +41,7 @@ class FakeAgent:
     def __init__(self, root, progress, thread_id=None, *, background=False):
         self.root, self.thread_id = root, thread_id
         self.close, self.cancel = Mock(), Mock()
-        self.ask = Mock(side_effect=self.answer)
+        self.ask = Mock(side_effect=lambda *a,**kw:self.answer(*a,**kw))
 
     def answer(self, text, images=None):
         self.thread_id = self.thread_id or FRESH
@@ -65,7 +65,9 @@ class TaskRelayTests(unittest.TestCase):
         self.row = dict(id=THREAD, title="合成会话", cwd=str(self.project),
                         updated="2020-01-01 09:00", archived=False)
         self.catalog.list.return_value = [self.row]
-        self.catalog.get.side_effect = lambda key: self.row if key == THREAD else None
+        # Mirror a newly created app-server thread in the simulated catalog.
+        self.catalog.get.side_effect = lambda key: self.row if key == THREAD else (
+            dict(self.row,id=FRESH,cwd=str(self.tasks.root)) if key==FRESH else None)
         self.catalog.history.return_value = "模拟历史"
         self.agent = self.enterContext(patch("tasks.Agent", side_effect=FakeAgent))
         self.media = self.enterContext(patch("tasks.Media")).return_value
@@ -164,7 +166,9 @@ class TaskRelayTests(unittest.TestCase):
         self.assertEqual([r[2] for r in self.client.sent[-3:-1]],["一","二"])
         self.assertIn("未启动",self.client.sent[-1][2])
         self.assertEqual(self.tasks.current.ask.call_count,6)
-        self.assertEqual(self.tasks.ledger.budget()["used"],3)
+        # The third call failed before turn/start, so release exactly one hold.
+        self.assertEqual(self.tasks.ledger.budget()["used"],2)
+        self.assertEqual(self.tasks.ledger.budget()["attempted"],3)
         self.assertEqual(self.tasks.thread_id,THREAD)
 
     def test_disconnect_recovers_only_confirmed_result_without_replay(self):
@@ -294,7 +298,9 @@ class TaskRelayTests(unittest.TestCase):
         self.media.send.assert_not_called()
         target = self.project / "mock.txt"
         target.write_text("test", encoding="utf-8")
-        message = self.receive("发文件 mock.txt")
+        self.command("发文件 mock.txt")
+        self.media.send.assert_not_called()
+        message = self.receive("允许")
         self.process_next()
         self.media.send.assert_called_once_with(OWNER, message["context_token"], target)
         self.agent.assert_not_called()
@@ -482,7 +488,7 @@ class TaskRelayTests(unittest.TestCase):
         self.assertFalse(self.tasks.journal.by_state("outbox"))
         self.assertEqual(self.tasks.current.ask.call_count,1)
 
-    @patch("tasks.TEXT_RETRY",(0,0,0))
+    @patch("task_delivery.TEXT_RETRY",(0,0,0))
     def test_auto_retry_limit_keeps_manual_recovery(self):
         with patch.object(self.client,"send",side_effect=OSError()) as failed:
             self.command("报告")
@@ -557,6 +563,7 @@ class TaskRelayTests(unittest.TestCase):
         self.media.send.side_effect=OSError()
         with patch.object(FakeAgent,"answer",generate):
             self.command("交付 文件")
+            self.command("允许")
         path=self.media.send.call_args.args[-1]
         path.write_bytes(b"changed")
         self.restart()

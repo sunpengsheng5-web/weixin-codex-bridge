@@ -2,6 +2,8 @@
 
 便携版已含渠道组件。从源码手动安装时，在项目根目录用 PowerShell 执行 `.\.venv\Scripts\python.exe -m pip install -r requirements-intl.txt`。只需主动连出 HTTPS 或 WSS，无需开放入站端口。为每个平台单独创建机器人。仅在本机配置中填写令牌，避免发到聊天或保存进仓库。配置的成员可操作本机项目，请核对本人 ID。
 
+候选版手动配置后，选择共用会话或仅查看状态。用填写的本人 ID 在 5 分钟内私聊机器人，发送本机显示的 6 位配对码。输错 5 次或超时后需重新配对。切勿把配对码发送到群聊。旧账号会保留到新账号通过验证。
+
 ## Telegram
 
 1. 在官方 [BotFather](https://t.me/BotFather) 用 /newbot 新建机器人，将令牌填入 token。本人向机器人私发 /start。

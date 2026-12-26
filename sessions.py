@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import threading
+import time
 
 
 _ID = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", re.I)
@@ -108,13 +110,19 @@ class Catalog:
 
     def __init__(self, home=None):
         self.home = Path(home or os.environ.get("CODEX_HOME") or Path.home()/".codex").resolve()
+        self._index_lock=threading.Lock()
+        self._index=None
+        self._grouped=None
 
-    def _db(self, name):
+    def _database_path(self, name):
         options = [(int(p.stem.split("_")[-1]), p) for p in self.home.glob(name + "_*.sqlite")
                    if re.fullmatch(name + r"_\d+\.sqlite", p.name) and not p.is_symlink()]
         if not options:
             raise FileNotFoundError
-        path = max(options)[1]
+        return max(options)[1]
+
+    def _db(self, name):
+        path = self._database_path(name)
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.75)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only=ON")
@@ -147,17 +155,55 @@ class Catalog:
         except _READ_ERRORS:
             return []
 
+    def _generation(self):
+        path=self._database_path("state")
+        def stamp(file):
+            try:
+                stat=file.stat()
+                return stat.st_ino,stat.st_size,stat.st_mtime_ns
+            except FileNotFoundError:
+                return None
+        return path,stamp(path),stamp(Path(str(path)+"-wal"))
+
+    def _search_records(self):
+        """Cache only display metadata. Authoritative get/resume never consult this index."""
+        try:
+            with self._index_lock:
+                generation=self._generation()
+                if self._index and self._index[0]==generation and time.monotonic()<self._index[1]:
+                    return self._index[2]
+                rows=[(m,tuple(m[k].casefold() for k in ("id","title","cwd")))
+                      for _,m,_ in self._records()]
+                self._index=self._grouped=None
+                if 0<len(rows)<=30000 and self._generation()==generation:
+                    self._index=generation,time.monotonic()+4,rows
+                return rows
+        except _READ_ERRORS:
+            return []
+
     def list(self, query="", page=1):
         needle = str(query).strip().casefold()
         start = (max(1, int(page))-1) * self.PAGE_SIZE
-        records = [meta for _, meta, _ in self._records()
-                   if not needle or any(needle in meta[k].casefold() for k in ("id","title","cwd"))]
-        return records[start:start+self.PAGE_SIZE]
+        records=[]
+        for meta,fields in self._search_records():
+            if needle and not any(needle in field for field in fields):
+                continue
+            if start:
+                start-=1
+                continue
+            records.append(meta.copy())
+            if len(records)==self.PAGE_SIZE:
+                break
+        return records
 
     def projects(self):
         """Group user threads in most-recent-first order without reading rollouts."""
         counts = {}
-        for _, meta, _ in self._records():
+        rows=self._search_records()
+        with self._index_lock:
+            if self._index and self._index[2] is rows and self._grouped is not None:
+                return list(self._grouped)
+        for meta,_ in rows:
             cwd = meta["cwd"]
             if not re.fullmatch(r"[A-Za-z]:[\\/][^:\x00-\x1f]*", cwd):
                 continue
@@ -165,7 +211,11 @@ class Catalog:
             if ".." in path.parts or path.is_reserved():
                 continue
             counts[path] = counts.get(path, 0) + 1
-        return list(counts.items())
+        groups=list(counts.items())
+        with self._index_lock:
+            if self._index and self._index[2] is rows:
+                self._grouped=groups
+        return groups.copy()
 
     def latest_for_project(self, root):
         """The newest non-archived user thread in this exact directory."""

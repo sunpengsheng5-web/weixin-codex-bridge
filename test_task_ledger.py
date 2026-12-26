@@ -138,6 +138,21 @@ class TaskLedgerTests(unittest.TestCase):
         self.assertEqual(len(self.tasks.desktop_records()), 3)
         self.assertTrue(all("scope" not in row for row in self.tasks.desktop_records()))
 
+    def test_cleanup_preview_has_no_content_and_checks_for_changes(self):
+        self.chat.command("只在记录里出现的测试文本")
+        preview=self.tasks.desktop_clear_preview()
+        self.assertEqual(preview["completed"],1)
+        self.assertNotIn("测试文本",str(preview))
+        self.chat.command("新任务")
+        with self.assertRaises(Notice):
+            self.tasks.desktop_clear_records(preview)
+        with self.assertRaises(Notice):
+            self.tasks.desktop_preferences(88,False,preview)
+        self.assertTrue(self.budget()["keep"])
+        self.assertEqual(len(self.tasks.desktop_records()),2)
+        self.tasks.desktop_clear_records(self.tasks.desktop_clear_preview())
+        self.assertFalse(self.tasks.desktop_records())
+
     def test_retention_and_manual_clear_preserve_usage_and_active_delivery(self):
         self.chat.command("留存")
         self.tasks.desktop_preferences(10, False)

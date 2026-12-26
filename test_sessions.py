@@ -57,6 +57,24 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(self.cat.is_busy(ident(2)))
         self.assertIsNone(self.cat.is_busy(ident(3)))
 
+    def test_cached_lists_do_not_mask_directory_changes_or_change_results(self):
+        from unittest.mock import patch
+        with patch.object(self.cat,"_records",wraps=self.cat._records) as reads:
+            first=self.cat.list()
+            first[0]["title"]="externally modified"
+            self.assertEqual([r["id"] for r in self.cat.list("session #1")],
+                             [ident(i) for i in (12,11,10,1)])
+            self.assertNotIn("externally",self.cat.list()[0]["title"])
+            self.cat.projects()
+            self.assertEqual(reads.call_count,1)
+            with closing(sqlite3.connect(self.state)) as db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("UPDATE threads SET cwd=? WHERE id=?",(r"D:\Moved",ident(12)))
+                db.commit()
+                self.assertEqual(self.cat.get(ident(12))["cwd"],r"D:\Moved")
+                self.assertEqual(self.cat.list("moved")[0]["id"],ident(12))
+                self.assertEqual(self.cat.projects()[0],(Path(r"D:\Moved"),1))
+
     def test_only_the_exact_completed_turn_can_be_recovered(self):
         root=Path(r"D:\Example")
         with closing(sqlite3.connect(self.history)) as db:

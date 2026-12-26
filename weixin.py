@@ -8,6 +8,11 @@ import sys
 import threading
 import time
 if __name__ == "__main__" and "--worker" not in sys.argv:
+    if "--status" in sys.argv:
+        from bridge import STATUS
+        from health import current_status
+        print(json.dumps(current_status(STATUS)))
+        raise SystemExit(0)
     from resident import launch
     launch()
     raise SystemExit(0)
@@ -23,6 +28,8 @@ from bridge import HOME, STATUS, ACCOUNT, Relay, atomic, save, load, valid
 from ilink import ILink, Expired, QRExpired
 from tray import Tray
 from resident import autostart_enabled, toggle_autostart
+from health import fresh
+from app_version import VERSION, REVISION
 
 if sys.prefix == sys.base_prefix and not getattr(sys,"frozen",False):
     sys.path.append(str(HOME / "libs"))
@@ -35,7 +42,8 @@ TITLE = "微桥 · Weixin Codex Bridge"
 
 def post_status(stage, count=0, **details):
     try:
-        atomic(STATUS, json.dumps(dict(stage=stage, replies=count, pid=os.getpid(),
+        atomic(STATUS, json.dumps(dict(stage=stage, replies=count, pid=os.getpid(),version=VERSION,
+                                        commit=REVISION,
                                         timestamp=int(time.time()), **details)).encode("ascii"))
     except OSError:
         pass
@@ -67,6 +75,7 @@ class Window:
         self.running = False
         self.stage = "start"
         self.last_poll = 0
+        self.autostart = autostart_enabled()
         # The Win32 window proc runs inside Tk's event pump. Calling Tk from
         # that ctypes callback can corrupt Tcl's Python thread state.
         self.tray = Tray(lambda: self.emit("tray_show"),
@@ -101,11 +110,29 @@ class Window:
     def switch_account(self):
         if not self.chat or self.rebind.is_set():
             return
+        self.chat.prune_routes()
         state=self.chat.desktop_snapshot()
-        if state["active"] or state["waiting"] or state["outbox"]:
-            self.ui.notice("请等任务和回传完成后再切换账号。")
+        if state["active"] or state["waiting"] or state.get("staged"):
+            self.ui.notice("请等正在处理的任务完成后再切换账号。")
             return
-        if self.ui.confirm("切换微信主账号？其他渠道将随主账号切换。"):
+        note="待确认的任务只留在原账号。\n" if state.get("held") else ""
+        if state["outbox"]:
+            note+=f"将放弃原账号的 {state['outbox']} 条待回传，关闭历史时内容也将清除。\n"
+        if self.ui.confirm(note+"切换微信主账号？其他渠道将随主账号切换。"):
+            from tasks import Notice
+            try:
+                with self.chat.lock:
+                    if self.chat.active or self.chat.session_wait or self.chat.pending.unfinished_tasks or self.chat.staged:
+                        self.ui.notice("有新任务，请处理后再切换。")
+                        return
+                    self.chat.discard_pending(state["deliveries"])
+                    self.chat.close()
+            except Notice as exc:
+                self.ui.notice(str(exc))
+                return
+            except (RuntimeError,OSError):
+                self.ui.notice("未能保存旧账号的状态，未切换。")
+                return
             self.rebind.set()
             self.ui.event("微信","正在切换账号")
 
@@ -138,6 +165,7 @@ class Window:
             self.show()
             messagebox.showwarning(TITLE,"无法更改当前用户的启动快捷方式。",parent=self.root)
         self.record()
+        self.ui.refresh()
 
     def record(self):
         if self.stop.is_set():
@@ -148,14 +176,22 @@ class Window:
                  "schedule_error":"定时任务异常", "receiving":"正在接收附件","delivery":"微信回传失败",
                  "error":"需要检查连接", "storage":"请重新登录", "expired":"微信授权过期",
                  "connecting":"正在接收消息"}.get(self.stage, "连接中")
-        enabled = autostart_enabled()
+        enabled = self.autostart = autostart_enabled()
+        linked=bool(self.chat and not self.chat.stopped() and self.chat.online.is_set())
+        connected=linked and fresh(self.last_poll)
+        stale=self.stage=="stale" or (linked and self.last_poll and not connected)
+        if stale:
+            label="收件未确认，正在重连"
+        elif not connected and self.stage in ("ready","replied","waiting"):
+            label="正在确认收件"
         if not self.tray.hwnd:
             self.tray.start()
         self.tray.update(label,enabled)
         if not self.tray.registered and self.root.state() == "withdrawn":
             self.root.deiconify()
-        post_status(self.stage,self.count,tray=self.tray.registered,
+        post_status("stale" if stale else self.stage,self.count,tray=self.tray.registered,connected=connected,
                     hidden=self.root.state()=="withdrawn",last_poll=self.last_poll,
+                    last_delivery=getattr(self.chat,"last_delivery",0),
                     supervisor=os.getppid(),autostart=enabled)
         self.next_heartbeat=time.monotonic()+20
 
@@ -238,7 +274,7 @@ class Window:
                 continue
             if stage == "poll":
                 self.last_poll = value
-                if self.stage in ("connecting","network"):
+                if self.stage in ("connecting","network","stale"):
                     self.display("ready")
                 else:
                     self.record()
@@ -247,6 +283,10 @@ class Window:
         if self.root.state()!="withdrawn":
             self.ui.sync()
         if time.monotonic() >= self.next_heartbeat:
+            if (self.chat and self.last_poll and not fresh(self.last_poll)
+                    and self.chat.online.is_set() and not self.chat.stopped()):
+                self.chat.connection(False)
+                self.display("stale")
             self.record()
         self.tick_id=self.root.after(100,self.tick)
 
@@ -289,6 +329,7 @@ class Window:
                     self.emit("storage","未启用任务权限。请确认是本人扫码后再连接。")
                     return
                 state["tasks_allowed"]=True
+                state["paired_ms"]=int(time.time()*1000)
                 save(state)
             client.connect(state["account"])
             self.chat=Tasks(state["account"],self.stop,self.emit)
@@ -316,7 +357,7 @@ class Window:
                     errors=min(5,errors+1)
                     self.stop.wait(2**errors)
         except Expired:
-            self.emit("expired","微信授权已失效，请重新扫码。")
+            self.emit("expired","微信授权已失效，其他渠道已暂停。请本人重新扫码。")
         except RuntimeError as exc:
             self.emit("error",str(exc)[:90])
         except Exception:

@@ -1,5 +1,7 @@
 # 微桥 · 一句话安装
 
+本页固定安装公开稳定版 v0.3.0。[v0.4.0-rc.1 候选版](docs/preview.md) 使用独立安装清单。请核对用户选定的版本，勿交叉使用安装脚本和压缩包。
+
 把下面这句话发给这台 Windows 电脑上的 Codex、Claude Code 等智能体。它需要能联网、操作本机文件并启动桌面程序。
 
 ```text
@@ -16,7 +18,7 @@
 
 - 检查当前会话中的微桥托盘程序。单实例标记为 `Local\WeixinCodexChatSupervisorV2` 和 `Local\WeixinCodexChatLauncherV1`。如果已运行，保留原版本和任务，告知用户单击右下角托盘图标即可。
 - 默认目录为 `%LOCALAPPDATA%\Programs\Weiqiao\v0.3.0`。如果目标目录已经存在，先按下一节校验官方包，再比对目录内的相对路径和各文件 SHA-256。相同则复用。如果内容不同、含重定向链接或无法核对，停止并说明原因。不要覆盖未知文件。
-- 如果本机已有本项目的可信源码，可检查根目录的 [install.ps1](https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/31bdc3e698b04209250a8dd60362950c3e723582/install.ps1) 并在系统策略允许时运行 `& .\install.ps1`。它自动完成下面的安装、校验和启动。无需克隆仓库或从网络运行脚本。
+- 如果本机已有本项目的可信源码，可检查根目录的 [install.ps1](install.ps1) 并在系统策略允许时运行 `& .\install.ps1`。它自动完成下面的安装、校验和启动。无需克隆仓库或从网络运行脚本。
 
 ### 2. 使用官方便携包安装
 
