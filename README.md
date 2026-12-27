@@ -8,20 +8,18 @@
 
 [微信查进度 · 18 秒](https://sunpengsheng5-web.github.io/weixin-codex-bridge/#progress)　[Windows 工作台实录 · 17 秒](https://sunpengsheng5-web.github.io/weixin-codex-bridge/#desktop)
 
-微信示例使用模拟消息和智能体，实际跑了 30 项本地测试。工作台实录使用候选版原生窗口和演示数据。
+微信示例使用模拟消息和智能体，实际跑了 30 项本地测试。工作台实录使用 RC1 原生窗口和演示数据。
 
 ## 下载与安装
-
-当前源码为 v0.4.0-rc.2。下方下载表对应上次发布的版本，最新文件以[发布页](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases)为准。
 
 Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自建服务器。电脑需要保持唤醒和联网，先准备已登录的 Codex 或[其他智能体](docs/agents.md)。手机微信需要能使用 ClawBot。
 
 | 版本 | 适用场景 | 下载和说明 |
 | --- | --- | --- |
-| [v0.4.0-rc.1 候选版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1) | 体验上面的编号选择、进度查询、仅查看状态及钉钉和飞书扫码接入 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip) · [安装与升级](docs/preview.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt) |
+| [v0.4.0-rc.2 候选版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.2) | 搜索会话并直接交办、查看微信收发时间、钉钉和飞书扫码接入 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/Weiqiao-Windows-x64-portable.zip) · [安装与升级](docs/preview.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/SHA256SUMS.txt) |
 | [v0.3.0 稳定版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) | 使用原版工作台，钉钉与飞书手动配置 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip) · [安装说明](INSTALL.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt) |
 
-两个版本均未做 Windows 代码签名，请核对发布来源和对应版本的 SHA-256。升级前，先处理待确认任务并等结果回传，再从托盘退出旧版。不同版本共用当前 Windows 用户的账号绑定。
+两个版本均未做 Windows 代码签名，可在[下载页](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/)选择对应版本，点「选择 ZIP 校验」或拖入 ZIP，浏览器会在本机核对大小和 SHA-256。升级前，先处理待确认任务并等结果回传，再从托盘退出旧版。不同版本共用当前 Windows 用户的账号绑定。
 
 > [!WARNING]
 > **授权账号可让电脑执行命令、读取文件和调用工具。** 只绑定本人独享的账号，不要分享登录二维码或配对码。先在无敏感信息的测试目录试用。[了解权限和本机存储](SECURITY.md)
@@ -30,10 +28,10 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 
 将选定版本的这一句发给电脑上能执行命令的 Codex 或 Claude Code。首次扫码和授权由本人完成。
 
-**体验 v0.4.0-rc.1 候选版**
+**体验 v0.4.0-rc.2 候选版**
 
 ```text
-请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.1 候选版。
+请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.2 候选版。
 ```
 
 **安装稳定版 v0.3.0**
@@ -97,13 +95,15 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 
 ## 在 Codex 里查看微信对话
 
-以下说明适用于 v0.4.0-rc.1。电脑端改变会话目录后，手机任务会先暂停。回「1」跟随电脑，回「2」留在原目录并开新会话，回「取消」放弃。
+以下说明适用于 v0.4.0-rc.2。电脑端改变会话目录后，手机任务会先暂停。回「1」跟随电脑，回「2」留在原目录并开新会话，回「取消」放弃。
 
 候选版使用本机 [Codex App Server](https://developers.openai.com/codex/app-server/) 保存普通 Codex 对话。微信发出第一条模型任务后，微桥主界面的「在 Codex 中打开」可直达当前对话。新建对话的标题以「微桥 · 项目名」开头。旧版创建的会话可能仍被桌面端默认列表过滤，可在微桥「会话」中选中后点「打开」，再在 Codex 中固定。
 
 电脑端还在占用会话时，直接在微信发下一条即可。候选版会按顺序保留消息，等会话空闲后在原项目继续，最长等待 30 分钟。等待时可以问「进度」或发「停止」。若电脑端一直占用，可以切到其他对话。微桥不会强制解锁，也不会另开会话执行。两端需要使用同一个本机 Codex 数据目录，已打开的页面可能需要重新打开才能看到更新。
 
 「状态」「停止」等由微桥直接处理的指令不写入模型对话。定时任务仍独立运行。Claude Code 和 DeepSeek 继续使用各自的会话。
+
+微信迟迟没回时，点击桌面底部的「服务器响应」或打开「帮助 → 连接诊断」，分别看最近一次服务器响应、收到消息和文字发送成功的时间。时间从本次启动开始记录。可以复制诊断信息，里面不含聊天内容、账号和项目路径。
 
 ## 从手机继续一个项目
 
@@ -119,6 +119,8 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 | 会话 | 列出最近 8 个用户会话，含归档标记 |
 | 会话 2 | 列出第二页 |
 | 搜索 项目名 | 按会话标题或目录查找 |
+| 上一页 / 下一页 | 翻看会话或项目，保留会话搜索词。到达首尾页时仍可选择当前列表 |
+| 第二个，检查构建 | 收到会话列表后 5 分钟内，接续本页第 2 个会话并直接开始检查 |
 | 历史 2 | 查看上次列表中第 2 项的最近几条可见文字 |
 | 2 或 切换 2 | 选中该会话和原工作目录，下一条任务尝试原生续聊 |
 | 新对话 | 在当前目录新开会话，保留原记录 |
@@ -128,7 +130,7 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 | ？ / 做完了吗 / 还要多久 | 候选版可直接查进度，不排队、不调用模型。执行中显示已用时间，Codex 有工具动态时显示返回次数和更新时间。空闲时查看当前渠道、智能体和会话最近一次任务的状态 |
 | 停止 | 中断当前 Codex 任务，已经发生的修改会保留 |
 | 清空队列 | 清除等待中的任务 |
-| 上次结果 | 重新获取最近一次保存的文字结果 |
+| 上次结果 | 重新获取最近一次保存的文字结果。微信回传中断时，只重试未确认送达的部分，不重新调用模型 |
 
 也可以直接发送自然语言任务。程序按顺序执行，最多排队 15 条。单次 Codex 执行上限为 30 分钟。
 

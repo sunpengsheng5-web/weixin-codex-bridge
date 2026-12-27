@@ -46,6 +46,28 @@
 
   // Never submit a file, filename or checksum. Limit allocations to known build sizes.
   const packages = all('.package');
+  function verified(panel) {
+    const result = panel.querySelector('.verification');
+    result.dataset.state = 'ok';
+    result.textContent = '✓ ' + panel.dataset.version + tr(' 校验通过。文件与发布的 ZIP 一致。',
+      ' verified. The file matches the published ZIP.');
+  }
+
+  // Carry only the verified release across the user's explicit choice, never the File.
+  function switchButton(match) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'switch-verified';
+    button.textContent = tr('查看 ', 'View ') + match.dataset.version;
+    button.addEventListener('click', () => {
+      const track = tracks.find(link => link.hash === '#' + match.id);
+      track.click();
+      verified(match);
+      track.focus();
+    });
+    return button;
+  }
+
   for (const panel of packages) {
     const choose = panel.querySelector('.verify');
     const input = panel.querySelector('input[type=file]');
@@ -81,11 +103,10 @@
         const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
         const match = possible.find(p => p.querySelector('.digest').textContent.trim() === hex);
         if (match === panel) {
-          show('ok', '✓ ' + panel.dataset.version + tr(' 校验通过。文件与发布的 ZIP 一致。',
-            ' verified. The file matches the published ZIP.'));
+          verified(panel);
         } else if (match) {
-          show('error', tr('这是另一个版本的安装包 ', 'This ZIP belongs to a different build, ') +
-            match.dataset.version + tr('。切换版本后再核对。', '. Switch builds and verify again.'));
+          show('error', tr('所选文件与当前版本不符，已匹配另一版本。', 'This ZIP matches a different build. '));
+          result.append(switchButton(match));
         } else {
           show('error', tr('SHA-256 不匹配。请勿运行，重新从发布页下载。',
             'SHA-256 mismatch. Do not run this file. Download it again from Releases.'));

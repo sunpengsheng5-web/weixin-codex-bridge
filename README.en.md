@@ -8,21 +8,19 @@
 
 [Watch the Windows app (17s)](https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/#desktop) · [Check progress in WeChat (18s)](https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/#progress)
 
-The desktop recording uses the preview app with sample data. The WeChat example uses simulated messaging and an agent stub with a real local run of 30 tests. The desktop UI and control phrases are in Chinese. Copy the phrases below exactly. You can give the model tasks in English.
+The desktop recording shows RC1 with sample data. The WeChat example uses simulated messaging and an agent stub with a real local run of 30 tests. The desktop UI and control phrases are in Chinese. Copy the phrases below exactly. You can give the model tasks in English.
 
 ## Pick a build
-
-This source tree targets v0.4.0-rc.2. The table reflects the previous build. See [Releases](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases) for current downloads.
 
 Run Weiqiao on a Windows x64 PC that stays awake and online. You need a WeChat account with ClawBot access and a configured agent on the PC. The portable ZIP bundles the runtime. No separate Python installation, OpenClaw gateway, public inbound port or self-hosted server is required.
 
 | Build | When to use it | Windows x64 |
 | --- | --- | --- |
-| [v0.4.0-rc.1 preview](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1) | Try numbered project selection, progress checks, status-only access and QR setup for DingTalk and Feishu. The examples below use this build. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt) |
+| [v0.4.0-rc.2 preview](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.2) | Select a session and send a task in one reply, check connection diagnostics or pair DingTalk and Feishu by QR. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/SHA256SUMS.txt) |
 | [v0.3.0 stable](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) | Use the original interface and manual bot setup. Some preview controls are unavailable. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt) |
 
 > [!WARNING]
-> Both Windows builds are unsigned. Verify the release source and ZIP hash before running them. A paired account can access files and cause commands to run on your PC. Use only your own Windows and messaging accounts. Start in an empty test directory. [Read the access boundaries](#security-and-privacy).
+> Both Windows builds are unsigned. Check the source and [verify the ZIP](https://sunpengsheng5-web.github.io/weixin-codex-bridge/en/download/) before running it. Drop the ZIP onto the matching build to check its size and SHA-256 in your browser. The file stays on your device. A paired account can access files and cause commands to run on your PC. Use only your own Windows and messaging accounts. Start in an empty test directory. [Read the access boundaries](#security-and-privacy).
 
 ### Ask a local agent to install it
 
@@ -31,7 +29,7 @@ Paste **one** prompt into an agent that can operate on your Windows desktop. A w
 **Preview**
 
 ```text
-Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.1 on this Windows PC.
+Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.2 on this Windows PC.
 ```
 
 **Stable**
@@ -53,6 +51,8 @@ Finish pending confirmations, queued tasks and deliveries before switching build
 
 ## Use the same Codex conversation
 
+If a reply is delayed, open **帮助 → 连接诊断** on your PC. The three times show the latest server response, incoming WeChat message and successful text reply since startup. The copy button excludes messages, account details and paths.
+
 Send `会话` (sessions), then reply with the number of a conversation. Choosing a **project** instead starts a new conversation in that directory. Numbers refer to a list delivered to that same chat and expire after five minutes. You can still check progress between listing and choosing.
 
 | Send in the private chat | Action in the preview |
@@ -63,6 +63,8 @@ Send `会话` (sessions), then reply with the number of a conversation. Choosing
 | `继续上次的网站项目会话，整理周报` | Resume the latest unarchived Codex conversation for that project and request a summary. |
 | `会话` / `会话 2` | List the latest eight user conversations or the second page. |
 | `搜索 website` / `历史 2` | Search titles and directories or preview the second entry in the last list. |
+| `上一页` / `下一页` | Move one page backward or forward and keep your session search term. |
+| `第二个，check the build` | Resume the second conversation on this page and run the task in one message. |
 | `2` or `切换 2` | After a conversation list, resume its second entry and original directory. |
 | `新对话` / `切换目录 D:\Projects\demo` | Start fresh here or in another directory. |
 | `?` / `做完了吗` | Read progress locally without adding another task. A follow-up that asks for new work can still run as a task. |

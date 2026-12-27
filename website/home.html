@@ -46,7 +46,7 @@
   <div>
     <h2>[[在手机上继续，<br>在电脑上核对。|Start on your phone.<br>Check on your PC.]]</h2>
     <div class="examples">
-      <a href="#session" data-example="session"><strong>[[接着之前的对话|Resume a session]]</strong><p>[[发「会话」，回个编号，继续原来的项目。|Send 会话 and reply with a number to return to a previous project and its conversation.]]</p></a>
+      <a href="#session" data-example="session"><strong>[[接着之前的对话|Resume a session]]</strong><p>[[发「会话」，再回「第二个，检查构建」，就能接着做。|Send 会话, then “第二个，check the build” to resume the second session and start work.]]</p></a>
       <a href="#check" data-example="check"><strong>[[只查进度，不排队|Check progress without queuing]]</strong><p>[[单独发「？」或「好了吗」，微桥直接查本机状态，不再调用一次模型。|Send just “?” for a local status check. This adds no task or model call.]]</p></a>
       <a href="#history" data-example="history"><strong>[[找回上次结果|Recover a result]]</strong><p>[[发「上次结果」取回已保存的回复，或从电脑上的任务记录补发。无需重跑。|Send 上次结果 for a saved reply, or resend a pending result from the desktop history without rerunning the task.]]</p></a>
     </div>
@@ -62,7 +62,7 @@
     </figure>
     <figure id="check">
       <a href="${base}assets/desktop.png" data-zoom>
-        <picture><source media="(prefers-color-scheme:light)" srcset="${base}assets/desktop-light.png"><img width="1040" height="684" alt="[[连接状态和运行日志|Connection status and activity log in Chinese]]" src="${base}assets/desktop.png" loading="lazy"></picture>
+        <picture><source media="(prefers-color-scheme:light)" srcset="${base}assets/desktop-light.png"><img width="1041" height="684" alt="[[连接状态和运行日志|Connection status and activity log in Chinese]]" src="${base}assets/desktop.png" loading="lazy"></picture>
       </a>
       <figcaption>[[候选版 · 跟随 Windows 深浅色，演示数据|Preview · Follows the Windows theme, with sample data]]</figcaption>
     </figure>
@@ -76,6 +76,7 @@
   <h2>[[常见问题|Before you start]]</h2>
   <div>
     <details open><summary>[[手机和电脑各需要什么？|What do I need?]]</summary><p>[[手机需有可用的微信 ClawBot。Windows x64 电脑需保持唤醒、联网，并已配置好智能体。便携版已带运行环境，无需安装 Python、OpenClaw 或自建服务器。|Use a WeChat account with ClawBot access. Your Windows x64 PC must stay awake and online with an agent configured. The portable build includes its runtime. No separate Python install, OpenClaw or server is needed.]]</p></details>
+    <details><summary>[[微信没收到回复，怎么查？|Where can I check a missing reply?]]</summary><p>[[先在微信发「状态」。如果仍没回音，打开候选版的「帮助 → 连接诊断」，对照最近一次服务器响应、微信收件与文字发送时间。若有待回传的结果，可发「补发结果」。|Send 状态 first. If there is no reply, open 帮助 → 连接诊断 in the preview and compare the latest poll, inbound message and text reply times. Use 补发结果 for a pending reply.]] <a href="$repo/blob/main/docs/preview.md#connection">[[查看示例|Example]]</a></p></details>
     <details><summary>[[还能用哪些智能体？|Can I use Claude Code or DeepSeek?]]</summary><p>[[可在工作台切换到 Claude Code 或通过 Claude Code 接入 DeepSeek。两者仅处理文字和受限文件操作，不能执行终端命令。不同智能体的会话独立。|You can select Claude Code or use DeepSeek via Claude Code. Both accept text and limited file operations without a shell. Each agent has separate sessions.]] <a href="$repo/blob/main/docs/agents.md">[[配置说明|Agent setup (中文)]]</a></p></details>
     <details><summary>[[钉钉、飞书能共用同一个会话吗？|Can other chats share a session?]]</summary><p>[[先绑定本人微信。候选版里，可将本人其他私聊设为「共用会话」或「仅查看状态」。共用会话的账号能操作本机项目并接触前文，结果只回到发起任务的私聊。|Pair your own WeChat account first. The preview lets you give a second private chat full shared-session access or status-only access. Shared chats can read context and operate on projects. Replies return to the originating chat.]]</p></details>
     <details><summary>[[扫码后，谁能操作我的电脑？|Who gets access to my PC?]]</summary><p>[[授权的微信及共用会话的账号可以读取文件并通过 Codex 执行命令。消息与文件可能由所选平台和模型服务处理。只绑定本人账号，先用空测试目录。|Your authorized WeChat and shared-session accounts can read files and run commands through Codex. Selected messaging platforms and model providers may process content. Use only your own accounts and start in an empty test folder.]] <a href="$security">[[权限说明|Read about permissions]]</a></p></details>

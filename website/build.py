@@ -45,8 +45,8 @@ class Release:
 RELEASES = {
     "stable": Release("v0.3.0", "INSTALL.md", 40643792,
                       "e2c921a086390792fc160ccc2410ec47d7d6e309322b3cc49df0357723b8b8dc"),
-    "preview": Release("v0.4.0-rc.1", "docs/preview.md", 40779689,
-                       "6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635"),
+    "preview": Release("v0.4.0-rc.2", "docs/preview.md", 40787849,
+                       "54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c"),
 }
 
 
@@ -99,7 +99,7 @@ def render(page, en):
                 sums=f"{REPO}/releases/download/{release.tag}/SHA256SUMS.txt",
                 label=tr("[[稳定版|Stable]]" if kind == "stable" else "[[候选版|Preview]]", en),
                 feature=tr("[[日常使用。原版工作台，钉钉与飞书手动配置。|For everyday use. Original interface with manual DingTalk and Feishu setup.]]" if kind == "stable" else
-                           "[[体验编号选项目、微信查进度和钉钉、飞书扫码接入。|Try numbered project selection, progress checks and QR setup for DingTalk and Feishu.]]", en)))
+                           "[[选会话并交办任务，查看微信收发时间。支持钉钉、飞书扫码接入。|Choose a session and send a task in one reply. Check message times or pair DingTalk and Feishu by QR.]]", en)))
         fields["packages"] = "\n".join(choices)
     else:
         schema = dict(name="Weiqiao", alternateName="微桥", url=PROD + path,

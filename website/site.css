@@ -129,6 +129,7 @@ footer small{width:100%}
 .verification:not(:empty){margin:-6px 0 18px}
 .verification[data-state=ok]{color:#08744d}
 .verification[data-state=error]{color:#a43525}
+.switch-verified{font:inherit;font-weight:600;color:var(--brand);text-decoration:underline;text-underline-offset:3px;padding:4px 0}
 @media(prefers-color-scheme:dark){
   .verification[data-state=ok]{color:#7eddb3}
   .verification[data-state=error]{color:#ffac99}
