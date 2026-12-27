@@ -53,9 +53,9 @@
     <p class="summary">从手机接续电脑上的对话，发个「？」查进度。任务完成后，结果直接回到微信私聊。</p>
     <div class="buttons">
       <a class="button primary" href="./download/#preview"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>下载候选版</a>
-      <button class="button copy" type="button" data-copy="请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.2 候选版。" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>复制安装指令</button>
+      <button class="button copy" type="button" data-copy="请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.3 候选版。" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>复制安装指令</button>
     </div>
-    <p class="version">v0.4.0-rc.2 <span>·</span> 需电脑在线，已登录 Codex</p>
+    <p class="version">v0.4.0-rc.3 <span>·</span> 需电脑在线，已登录 Codex</p>
     <a class="more" href="./download/#stable">下载稳定版 v0.3.0 <span aria-hidden="true">→</span></a>
   </div>
   <div class="stage">
@@ -124,6 +124,7 @@
   <div>
     <details open><summary>手机和电脑各需要什么？</summary><p>手机需有可用的微信 ClawBot。Windows x64 电脑需保持唤醒、联网，并已配置好智能体。便携版已带运行环境，无需安装 Python、OpenClaw 或自建服务器。</p></details>
     <details><summary>微信没收到回复，怎么查？</summary><p>先在微信发「状态」。如果仍没回音，打开候选版的「帮助 → 连接诊断」，对照最近一次服务器响应、微信收件与文字发送时间。若有待回传的结果，可发「补发结果」。 <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md#connection">查看示例</a></p></details>
+    <details><summary>手机打不开电脑上的截图链接怎么办？</summary><p>使用候选版，在原微信私聊发「补发图片」，核对文件名后回「发送」。需要打包文件时发「发压缩包」。仅支持当前项目中仍可读取的附件。</p></details>
     <details><summary>还能用哪些智能体？</summary><p>可在工作台切换到 Claude Code 或通过 Claude Code 接入 DeepSeek。两者仅处理文字和受限文件操作，不能执行终端命令。不同智能体的会话独立。 <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/agents.md">配置说明</a></p></details>
     <details><summary>钉钉、飞书能共用同一个会话吗？</summary><p>先绑定本人微信。候选版里，可将本人其他私聊设为「共用会话」或「仅查看状态」。共用会话的账号能操作本机项目并接触前文，结果只回到发起任务的私聊。</p></details>
     <details><summary>扫码后，谁能操作我的电脑？</summary><p>授权的微信及共用会话的账号可以读取文件并通过 Codex 执行命令。消息与文件可能由所选平台和模型服务处理。只绑定本人账号，先用空测试目录。 <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/SECURITY.md">权限说明</a></p></details>
