@@ -100,6 +100,8 @@ class Ledger:
         item.update(root=row["root"], thread=row.get("thread"), result=row.get("result", ""))
         if sent:
             item.update(delivery="已回传", sent=time.time())
+        elif row["state"]=="held" and row.get("file_reply"):
+            item.update(delivery="待确认",outcome="ok",result=row["file_reply"])
         elif row["state"] == "running":
             item.update(delivery="等待结果", outcome="running")
         elif row["state"] == "outbox":
@@ -114,7 +116,7 @@ class Ledger:
 
     @staticmethod
     def view(item):
-        info = {k: v for k, v in item.items() if k != "scope"}
+        info = {k: v for k, v in item.items() if k not in ("scope","artifacts")}
         path = Path(item["root"])
         state = item["outcome"]
         info.update(project=path.name or path.drive, agent=NAMES[item["provider"]],

@@ -102,6 +102,8 @@ Closing the window leaves the app in the tray. Start at login is off by default.
 
 ## Security and privacy
 
+Starting with v0.4.0-rc.3 the primary WeChat account can ask Codex for screenshots in the active project. Review the filenames and reply `发送` once or `允许` for this project. PNG and JPEG arrive as images, ZIP archives as files. With history enabled, use `补发图片` or `发压缩包` to retrieve files from the latest reply in the same session.
+
 Use a dedicated Windows account. Do not grant shared access to others. Codex uses `workspace-write` and `approval_policy=never` by default. Permitted commands can run without another prompt. A working directory does not confine the whole bridge's file reads or third-party tools. Do not point it at secrets, customer or patient files, or untrusted projects. A document may contain instructions that try to trigger tool use.
 
 The application makes outbound connections. Messaging platforms, agent providers and configured tools may process messages and files. Neither filenames nor automatic checks guarantee that the contents are safe to share. Read the [full security notes](SECURITY.md) before enabling file delivery or additional channels.

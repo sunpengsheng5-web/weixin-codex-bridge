@@ -84,21 +84,32 @@ finally { $guard.Dispose() }
 
     @unittest.skipUnless(os.environ.get("WEIQIAO_RC1_ZIP"),"requires verified RC1 portable ZIP")
     def test_existing_candidate_shortcut_and_custom_link(self):
-        # Recreate the published RC1 layout without running an obsolete installer.
+        self.check_upgrade("v0.4.0-rc.1","WEIQIAO_RC1_ZIP",
+                           "6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635")
+
+    @unittest.skipUnless(os.environ.get("WEIQIAO_RC2_ZIP"),"requires verified RC2 portable ZIP")
+    def test_rc2_shortcut_and_custom_link(self):
+        self.check_upgrade("v0.4.0-rc.2","WEIQIAO_RC2_ZIP",
+                           "54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c")
+
+    def check_upgrade(self,tag,env,sha):
+        # Recreate the published layout without running an obsolete installer.
         import hashlib
+        import shutil
         import zipfile
-        previous=Path(os.environ["WEIQIAO_RC1_ZIP"]).resolve()
+        previous=Path(os.environ[env]).resolve()
         with previous.open("rb") as stream:
-            self.assertEqual(hashlib.file_digest(stream,"sha256").hexdigest(),
-                             "6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635")
+            self.assertEqual(hashlib.file_digest(stream,"sha256").hexdigest(),sha)
             with zipfile.ZipFile(stream) as bundle:
                 bundle.extractall(self.base)
-        self.home.mkdir(parents=True)
-        (self.base/"Weiqiao").rename(self.home/"v0.4.0-rc.1")
+        # A freshly unpacked EXE may still be open for reading on Windows.
+        # Populate the fixture without requesting an exclusive directory rename.
+        shutil.copytree(self.base/"Weiqiao",self.home/tag)
+        self.env["WQ_PREVIOUS_TAG"]=tag
         self.env["WQ_TEMPLATE"]=str(ROOT/"install.ps1")
         output=self.run_ps(r"""
 $base=Join-Path (Get-Item -LiteralPath $env:LOCALAPPDATA).FullName 'Programs\Weiqiao'
-$previousExe=Join-Path $base 'v0.4.0-rc.1\Weiqiao.exe'
+$previousExe=Join-Path (Join-Path $base $env:WQ_PREVIOUS_TAG) "Weiqiao.exe"
 $shell=New-Object -ComObject WScript.Shell
 $file=Join-Path $env:LOCALAPPDATA '微桥.lnk'
 $old=$shell.CreateShortcut($file)
@@ -112,7 +123,7 @@ if ($env:WEIQIAO_VERIFY_CANDIDATE -eq '1') {
     # Load installer functions via its already-running path for a pre-build test.
     $guard=[Threading.Mutex]::new($false,'Local\WeixinCodexChatSupervisorV2')
     try { . $env:WQ_TEMPLATE -NoShortcut } finally { $guard.Dispose() }
-    $version='v0.4.0-rc.2'
+    $version='v0.4.0-rc.3'
     $target=Join-Path $base $version
     $exe=Join-Path $target 'Weiqiao.exe'
     [void][IO.Directory]::CreateDirectory($target)
@@ -127,7 +138,7 @@ $link.Arguments=''
 $link.Save()
 Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
 $current=$shell.CreateShortcut($file)
-if ($current.TargetPath -ne $exe -or $current.WorkingDirectory -ne $target) { throw 'still points to RC1' }
+if ($current.TargetPath -ne $exe -or $current.WorkingDirectory -ne $target) { throw 'still points to old release' }
 if (!(Test-Path -LiteralPath $previousExe)) { throw 'old binary removed' }
 Write-Output 'RC_UPGRADE_OK'
 """)

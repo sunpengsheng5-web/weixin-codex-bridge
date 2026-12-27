@@ -54,7 +54,7 @@ class TestMedia(unittest.TestCase):
 
     def test_attachment_wire_roundtrip(self):
         raw = self.image
-        file = self.root / "举例.png"
+        file = self.root / "举例.bin"
         file.write_bytes(raw)
         self.api.side_effect = [self.api_response(dict(upload_param="upload+param=")),
                                 self.api_response(dict(ret=0))]
@@ -83,7 +83,7 @@ class TestMedia(unittest.TestCase):
         item = msg["item_list"][0]
         self.assertEqual(item["type"], 4)
         data = item["file_item"]
-        self.assertEqual((data["file_name"], data["len"]), ("举例.png", "16"))
+        self.assertEqual((data["file_name"], data["len"]), ("举例.bin", "16"))
         self.assertEqual(base64.b64decode(data["media"]["aes_key"]).decode(), upload["aeskey"])
         data.update(file_name="../../举例.png", md5=upload["rawfilemd5"])
         self.folder.mkdir()
@@ -147,6 +147,38 @@ class TestMedia(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.media.receive(dict(type=4, file_item={**details, "md5": "wrong"}), self.folder)
         self.assertFalse(self.folder.exists())
+
+    def test_send_real_image_item_and_receive_original_bytes(self):
+        for name,raw in [("示例.png",self.image),("截图.jpg",b"\xff\xd8\xffsample")]:
+            p=self.root/name
+            p.write_bytes(raw)
+            self.api.side_effect=[self.api_response({"upload_param":"example"}),self.api_response({"ret":0})]
+            self.conn.getresponse.return_value=CDNReply()
+            result=self.media.send("me","ctx",p,expected_digest=hashlib.sha256(raw).hexdigest(),client_id="stable")
+            self.assertEqual(result,"image")
+            request,reply=self.api.call_args_list[-2:]
+            upload=request.kwargs["json"]
+            self.assertEqual(upload["media_type"],1)
+            msg=reply.kwargs["json"]["msg"]
+            self.assertEqual(msg["client_id"],"stable")
+            item=msg["item_list"][0]
+            self.assertEqual(item["type"],2)
+            self.assertEqual(item["image_item"]["mid_size"],upload["filesize"])
+            self.assertNotIn("file_item",item)
+            self.conn.getresponse.return_value=CDNReply(self.conn.request.call_args.kwargs["body"])
+            self.assertEqual(self.media.receive(item,self.folder).read_bytes(),raw)
+
+    def test_changed_bytes_and_rejected_image_are_never_acknowledged(self):
+        p=self.root/"截图.png"
+        p.write_bytes(self.image)
+        with self.assertRaises(RuntimeError):
+            self.media.send("me","ctx",p,expected_digest="0"*64)
+        self.api.assert_not_called()
+        self.conn.getresponse.return_value=CDNReply()
+        for reply in ({"ret":1},{},{"ret":False},{"ret":0,"errcode":12}):
+            self.api.side_effect=[self.api_response({"upload_param":"example"}),self.api_response(reply)]
+            with self.assertRaises(RuntimeError):
+                self.media.send("me","ctx",p)
 
     def test_upload_without_confirmation_never_sends_message(self):
         p = self.root / "file.txt"

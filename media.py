@@ -194,7 +194,8 @@ class Media:
         name = _image_name(raw) if image else detail.get("file_name")
         return _store(folder, name, raw)
 
-    def send(self, peer: str, context_token: str, path: Path) -> None:
+    def send(self, peer: str, context_token: str, path: Path, *, expected_digest=None,
+             client_id=None) -> str:
         account = self.client._reply_account(peer, context_token)
         path = Path(path)
         try:
@@ -209,11 +210,15 @@ class Media:
                 raise RuntimeError(_SIZE_ERROR)
         except (ValueError, OSError):
             raise RuntimeError("无法读取要发送的文件。") from None
+        if expected_digest and hashlib.sha256(raw).hexdigest()!=expected_digest:
+            raise RuntimeError("文件在发送前已改变。")
+        image = (path.suffix.lower() in (".png",".jpg",".jpeg")
+                 and _image_name(raw).endswith((".png",".jpg")))
         key = secrets.token_bytes(16)
         filekey = secrets.token_hex(16)
         ciphertext = AES.new(key, AES.MODE_ECB).encrypt(pad(raw, AES.block_size))
-        # Upload media_type FILE=3. MessageItem FILE=4 is a separate protocol enum.
-        request = {"filekey": filekey, "media_type": 3, "to_user_id": peer, "rawsize": len(raw),
+        # Upload media types and message item types are separate iLink enums.
+        request = {"filekey": filekey, "media_type": 1 if image else 3, "to_user_id": peer, "rawsize": len(raw),
                    "rawfilemd5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
                    "filesize": len(ciphertext), "no_need_thumb": True, "aeskey": key.hex()}
         upload = self.client._call(account["base_url"], "getuploadurl",
@@ -222,5 +227,10 @@ class Media:
         param = _transfer(url, ciphertext)
         ref = {"encrypt_query_param": param, "encrypt_type": 1,
                "aes_key": base64.b64encode(key.hex().encode("ascii")).decode("ascii")}
-        attachment = {"media": ref, "file_name": path.name, "len": str(len(raw))}
-        self.client._send_item(peer, context_token, {"type": 4, "file_item": attachment})
+        if image:
+            item = {"type": 2, "image_item": {"media": ref, "mid_size": len(ciphertext)}}
+        else:
+            attachment = {"media": ref, "file_name": path.name, "len": str(len(raw))}
+            item = {"type": 4, "file_item": attachment}
+        self.client._send_item(peer, context_token, item, client_id=client_id)
+        return "image" if image else "file"

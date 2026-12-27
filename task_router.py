@@ -4,6 +4,7 @@ import secrets
 import time
 
 from project_picker import ProjectPicker, session_reply
+from task_attachments import resend
 from task_recovery import route as route_of
 
 PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
@@ -25,6 +26,7 @@ HELP = r"""直接发任务即可操作本机 Codex，例如「在当前目录创
 切换目录 D:\Projects\demo
 文件
 直接发图片或文件，随后发处理要求。
+发原图 / 发压缩包 / 补发附件
 发文件 路径
 交付 任务描述（将本次新生成的文件发回微信）
 进度和管理
@@ -118,6 +120,9 @@ class Router:
         if not items and self.holds.handle(text.strip(),ctx,key):
             return
         cmd=text.strip()
+        if not items and isinstance(ctx,dict) and resend(cmd):
+            self.control(key,ctx,CHANNEL_ONLY)
+            return
         retry=re.fullmatch(r"补做\s*[#＃]?([0-9]{0,12})",cmd)
         if not items and (retry or cmd=="定时记录"):
             if route is not None:

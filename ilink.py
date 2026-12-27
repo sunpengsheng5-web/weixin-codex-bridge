@@ -206,7 +206,11 @@ class ILink:
             "context_token": context_token,
             "item_list": [item],
         }
-        self._call(account["base_url"], "sendmessage", token=account["token"], data={"msg": msg})
+        result=self._call(account["base_url"], "sendmessage", token=account["token"], data={"msg": msg})
+        if item["type"] in (2,4):
+            code=result.get("ret",result.get("errcode"))
+            if type(code) not in (int,str) or code not in (0,"0"):
+                raise RuntimeError("微信未确认附件发送。")
 
     def send(self, peer: str, context_token: str, text: str, *, client_id=None) -> None:
         if not isinstance(text, str) or not text.strip():

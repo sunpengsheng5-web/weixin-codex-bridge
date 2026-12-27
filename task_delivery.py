@@ -6,6 +6,7 @@ import time
 
 from bridge import chunks
 from ilink import Expired
+from task_attachments import clean_claims, references
 from task_files import Notice, fingerprint
 from task_recovery import MAX_HELD, pause, route as route_of
 
@@ -253,6 +254,12 @@ class Delivery:
 
     def recall(self,key,ctx,message):
         """A history lookup can span messages. Only retry the unsent suffix."""
+        if not isinstance(ctx,dict):
+            # RC2 records may still contain local links and model-written receipts.
+            message,_,_=references(message)
+            message,claimed=clean_claims(message)
+            if claimed or not message:
+                message+="\n如需附件，可发「补发附件」。"
         parts=list(chunks(self._safe_text(message)))
         for index,part in enumerate(parts):
             if not self.reply(ctx,part):
@@ -377,27 +384,49 @@ class Delivery:
     def send_files(self,row,ctx):
         if isinstance(ctx,dict) and row.get("files"):
             return False
+        if not row.get("files"):
+            return True
         while row.get("files"):
             name,digest=row["files"][0]
             path=Path(name)
+            delivered=None
             try:
-                if fingerprint(path)!=digest:
+                if not path.is_relative_to(Path(row["root"])) or fingerprint(path)!=digest:
                     raise Notice("文件已变更。")
-            except (OSError,Notice):
-                row["result"]+=f"\n附件 {path.name} 已失效或变更，未补发。"
+            except (OSError,Notice,RuntimeError):
+                problem=f"\n附件 {path.name} 已失效或变更，未发送。"
             else:
                 try:
                     with self.outgoing:
                         if self.stopped() or not self.online.is_set():
                             return False
-                        self.media.send(self.peer,ctx,path)
+                        seed=f"{self.owner_key}:{row['id']}:file:{name}:{digest}"
+                        ident="weixin-codex-"+hashlib.sha256(seed.encode()).hexdigest()[:32]
+                        delivered=self.media.send(self.peer,ctx,path,expected_digest=digest,client_id=ident)
+                        if delivered not in ("image","file"):
+                            raise RuntimeError("微信未确认附件发送。")
                 except Expired:
                     self.connection(False,expired=True)
                     return False
                 except (OSError,RuntimeError):
                     self.emit("delivery")
+                    if not row.get("file_warning") and self.reply(ctx,"微信尚未确认附件发送。发「补发结果」可继续，无需重做。"):
+                        with self.lock:
+                            row["file_warning"]=True
+                            self.store()
                     return False
             with self.lock:
+                if delivered:
+                    count=delivered+"_count"
+                    row[count]=row.get(count,0)+1
+                else:
+                    row["result"]+=problem
                 row["files"].pop(0)
+                if not row["files"]:
+                    counts=[f"{row[k]} {label}" for k,label in
+                            (("image_count","张图片"),("file_count","个文件")) if row.get(k)]
+                    if counts:
+                        body=row["result"].removeprefix("附件已准备好。").strip()
+                        row["result"]=("已发送"+"、".join(counts)+"。\n"+body).strip()
                 self.store()
         return True

@@ -17,6 +17,7 @@ from health import TASK_STATES
 from ilink import ILink, Expired
 from media import Media
 from task_delivery import Delivery
+from task_attachments import choose, clean_claims, declined, previous, references, requested, resend
 from task_files import ExportApproval, Notice, authorize_export, fingerprint, local_path, safe_attachment, tidy
 from sessions import Catalog
 from project_picker import ProjectPicker, intent, session_reply
@@ -722,7 +723,17 @@ class Tasks(Router, Delivery):
                 raise Notice(BLOCKED)
             if row.get("decision"):
                 self.apply_directory_choice(row,ctx)
-            result=self.handle(text,ctx,items,job,row)
+            if row.get("file_reply"):
+                # The model already finished. An approval resumes delivery only.
+                if (job or isinstance(ctx,dict) or not row.get("export_ok") or
+                        row.get("export_target")!=str(self.root) or self.blocked or self.reselect):
+                    raise Notice("项目或授权已变更，附件未发送。")
+                if not row.get("once"):
+                    authorize_export(self,row,text)
+                row["files"]=row.pop("offered_files")
+                result=row.pop("file_reply")
+            else:
+                result=self.handle(text,ctx,items,job,row)
             answer=bool(result)
         except ExportApproval as exc:
             with self.lock:
@@ -779,7 +790,7 @@ class Tasks(Router, Delivery):
             text=self._safe_text(prefix+result)
             if len(text)>10500:
                 text=text[:10450]+"\n（消息过长，已截断。完整内容可在本机会话中查看。）"
-            if answer and self.ledger.data["keep"]:
+            if answer and self.ledger.data["keep"] and not row.get("resend_files"):
                 if job and self.provider!="codex":
                     self.profiles.setdefault("codex",{})["last"]=text
                 elif isinstance(ctx,dict):
@@ -1019,9 +1030,39 @@ class Tasks(Router, Delivery):
             raise Notice(response)
         return False
 
+    def prepare_files(self,row,cmd,files,reply,*,confirm=False):
+        if not files:
+            raise Notice("当前会话没有可补发的附件。")
+        if confirm or self.export_scope!=self.selection:
+            row.update(offered_files=files,file_reply=self._safe_text(reply)[:10400])
+            raise ExportApproval(cmd,self.root,"",False)
+        row["files"]=files
+        return reply
+
+    def resend_files(self,row,cmd,category):
+        if self.provider!="codex" or self.blocked or self.reselect:
+            raise Notice("请先选择原 Codex 会话。")
+        with self.lock:
+            pending=next((r for r in reversed(self.journal.by_state("outbox"))
+                          if r.get("files") and not r.get("job") and not isinstance(r["ctx"],dict)
+                          and r.get("provider","codex")==self.provider and Path(r["root"])==self.root
+                          and r.get("thread")==self.thread_id and r.get("selection")==self.selection),None)
+            records=list(self.ledger.completed)
+        if pending:
+            if len(choose(pending["files"],category))!=len(pending["files"]):
+                raise Notice("有其他类型的附件待回传。发「补发结果」可继续。")
+            self.flush_results(pending["key"],refresh_context=True)
+            return None
+        files,legacy=previous(records,self.root,self.thread_id,category)
+        row["resend_files"]=True
+        return self.prepare_files(row,cmd,files,"附件已准备好。",confirm=legacy)
+
     def handle(self,text,ctx,items,job,row):
         cmd=text.strip().replace("\u3000"," ")
         if not job:
+            repeat=resend(cmd) if not items and not isinstance(ctx,dict) else None
+            if repeat and not self.incoming:
+                return self.resend_files(row,cmd,repeat)
             def check_channel(command):
                 op=(command.split(maxsplit=1) or [""])[0]
                 if isinstance(ctx,dict) and (items or op in (
@@ -1153,6 +1194,12 @@ class Tasks(Router, Delivery):
             self.check_budget(job)
         task_title=self._safe_text(cmd)
         deliver=cmd.startswith("交付 ") or cmd.startswith("/deliver ")
+        owner=not job and not isinstance(ctx,dict) and self.provider=="codex"
+        category=requested(cmd) if owner and not deliver else None
+        if category:
+            cmd+=("\n通过微信回传时，请在最终回复里用 Markdown 列出实际存在的项目内成品，"
+                  "图片用图片链接，其他文件用普通链接，路径用本机绝对路径。"
+                  "微桥负责上传，勿声称已发送或让用户点击本机链接。")
         if deliver:
             if not job:
                 authorize_export(self,row,cmd)
@@ -1262,11 +1309,13 @@ class Tasks(Router, Delivery):
                 self.active=None
                 self.active_job=None
                 self.progress="空闲"
+        inspect_files=owner and not deliver and not declined(task_title)
+        result,linked,missed=references(result,root if inspect_files else None,quoted=bool(category))
+        result,claimed=clean_claims(result,requested=bool(category or deliver or linked))
         if deliver:
             row["files"]=[]
-            result+=f"\n本机交付目录 {target}"
             try:
-                for path in target.iterdir():
+                for path in sorted(target.iterdir()):
                     if len(row["files"])>=3:
                         break
                     if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(target):
@@ -1277,7 +1326,27 @@ class Tasks(Router, Delivery):
                         result+=f"\n附件 {path.name} 不可回传，请检查本机文件。"
             except OSError:
                 result+="\n交付目录无法读取，请检查本机文件。"
-        return result
+            if row["files"]:
+                if owner:
+                    row["attempt"]["artifacts"]=list(row["files"])
+                return result or "附件已准备好。"
+            result+="\n没有可回传的文件，未发送附件。"
+        elif linked:
+            row["attempt"]["artifacts"]=linked
+            selected=choose(linked,category) if category else []
+            if missed:
+                result+="\n部分附件不可用或不在当前项目中，未发送。"
+            if selected:
+                if category=="images" and self.ledger.data["keep"] and choose(linked,"archive"):
+                    result+="\n需要压缩包可回「发压缩包」。"
+                return self.prepare_files(row,task_title,selected,result.strip() or "附件已准备好。")
+            if category:
+                result+="\n没有找到所需类型的附件，未发送。"
+            elif self.ledger.data["keep"]:
+                result+="\n已找到本机附件，回复「补发附件」可发送。"
+        elif missed or claimed or (category and not re.search(r"https?://",result,re.I)):
+            result+="\n未发送附件，未找到可回传的项目文件。"
+        return result.strip() or "回复中只有本机链接，未发送附件。"
 
     def bind_turn(self,active,row,tid,turn):
         with self.lock:

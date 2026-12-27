@@ -3,6 +3,8 @@ from pathlib import Path
 import threading
 import time
 
+from task_attachments import resend, choose
+
 
 MAX_WAIT = 15 * 60
 PROMPT_TTL = 5 * 60
@@ -83,6 +85,10 @@ class HeldWork:
         c = self.chat
         reason = row["hold"]
         if reason == "export":
+            if row.get("file_reply"):
+                names="\n".join("· "+Path(name).name for name,_ in row["offered_files"])
+                return ("发到这条微信私聊？\n"+names+
+                        "\n回「发送」仅本次，「允许」授权当前项目，或「取消」。")
             target=row["export_target"]
             if row["outside"]:
                 return f"这是当前项目以外的文件。仅本次发到微信？\n{target}\n回复「发送」或「取消」。"
@@ -150,7 +156,8 @@ class HeldWork:
     def handle(self, cmd, ctx, key):
         """A reply consumes one delivered choice, never a later or unrelated menu."""
         c = self.chat
-        if cmd not in ("1", "2", "跟随", "留在原目录", "继续", "确认", "取消", "放弃", "待确认","允许","发送"):
+        retry=resend(cmd) if not isinstance(ctx,dict) else None
+        if not retry and cmd not in ("1", "2", "跟随", "留在原目录", "继续", "确认", "取消", "放弃", "待确认","允许","发送"):
             return False
         origin = route(ctx)
         with c.lock:
@@ -160,6 +167,9 @@ class HeldWork:
             row = rows[0]
             moved = row["hold"] == "moved"
             exporting = row["hold"] == "export"
+            prepared=exporting and bool(row.get("file_reply"))
+            if retry and not prepared:
+                return False
             if not exporting and cmd in ("允许","发送"):
                 return False
             if not moved and cmd in ("1","2","跟随","留在原目录"):
@@ -172,21 +182,24 @@ class HeldWork:
                 if any(menu and menu[1] is not None and (previous is None or menu[1]>previous)
                        for menu in (picker.menu,picker.sessions)):
                     return False
+            once=prepared and (cmd=="发送" or retry is not None)
             grant = "发送" if row.get("outside") else "允许"
             refresh = (cmd == "待确认" or (moved and not choice and not cancel)
-                       or (exporting and cmd!=grant and not cancel)
+                       or (exporting and cmd!=grant and not once and not cancel)
                        or previous is None or time.monotonic() - previous >= PROMPT_TTL)
             if refresh:
                 result = None
             elif cancel:
                 c.journal.finish(row, "cancelled")
                 self.sent.pop(row["id"], None)
-                result = "已取消，任务未执行。"
+                result = "已取消附件发送。" if prepared else "已取消，任务未执行。"
             elif c.active or c.session_wait or c.pending.unfinished_tasks:
                 result = "还有任务在处理，请在队列空闲后选择。"
             elif (row["selection"] != c.selection or row.get("thread") != c.thread_id
                     or not row.get("root") or Path(row["root"]) != c.root or c.blocked or c.reselect):
                 result = "项目或会话已变更，任务未执行。回复「取消」放弃这条任务。"
+            elif prepared and retry and not choose(row["offered_files"],retry):
+                result="这批附件里没有这种文件。"
             else:
                 row.update(state="waiting", approved_at=time.time(), ctx=ctx, depends_on=None)
                 row.pop("hold", None)
@@ -194,6 +207,10 @@ class HeldWork:
                     row["decision"] = "follow" if cmd in ("1","跟随") else "new"
                 if exporting:
                     row["export_ok"]=True
+                    if prepared:
+                        row["once"]=once
+                        if retry:
+                            row["offered_files"]=choose(row["offered_files"],retry)
                 self.sent.pop(row["id"], None)
                 result = ""
             # Make the choice and its receipt durable together. A repeated reply
