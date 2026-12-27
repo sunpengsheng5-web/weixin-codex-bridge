@@ -4,7 +4,8 @@ import secrets
 import time
 
 from project_picker import ProjectPicker, session_reply
-from task_attachments import resend
+from task_attachments import delivery_feedback, resend
+from task_ledger import scope
 from task_recovery import route as route_of
 
 PROVIDERS = {"codex":"Codex", "claude":"Claude", "deepseek":"DeepSeek"}
@@ -62,7 +63,7 @@ def progress_query(text):
         r"(?:(?:请问|问一下|(?:请)?(?:帮我)?(?:看一下|查一下|看看|查查))[，,]?)?(?:现在|目前)?"
         r"(?:(?:上|前)一(?:条|个)(?:的?任务)?|刚才(?:那个|的)?(?:任务)?|这个任务|任务)?"
         r"(?:(?:状态|进度|进展)(?:呢|如何了?|怎么样了?|到哪(?:一步|里)?了)?"
-        r"|(?:已经)?(?:(?:做|弄|处理|执行|跑|查|搞)?(?:好|完)|完成|结束|搞定|卡住?|卡死"
+        r"|(?:已经)?(?:(?:做|弄|处理|执行|跑|查|搞|发|发送|传|上传)?(?:好|完)|发(?:送|出去)?|完成|结束|搞定|卡住?|卡死"
         r"|有结果|有进展|出结果|结果出来|查到)(?:了?没(?:有)?[啊呀]?|了?[吗嘛么])"
         r"|(?:还没|有没有)(?:做完|好|完成|结果|查到)(?:[吗么啊])?"
         r"|(?:还在|正在|在)(?:工作|处理|进行|执行|运行|跑|做|查)(?:中)?[吗么]"
@@ -76,6 +77,15 @@ def last_query(text):
         text))
 
 
+def inbound_query(text):
+    if len(text)>64:
+        return False
+    return bool(re.fullmatch(
+        r"(?:请问)?(?:我(?:刚才|刚刚)?发(?:给你)?的(?:图|图片|照片|截图|文件|附件))?"
+        r"(?:你|微信|你那边)?(?:已经)?收到(?:图|图片|照片|截图|文件|附件)?"
+        r"了?(?:(?:吗|没(?:有)?|么)[?？。!！]*|[?？]+)","".join(text.split())))
+
+
 def is_switch(text):
     words=text.split()
     return bool(words and words[0] in SWITCH) or text.strip() in (
@@ -83,6 +93,20 @@ def is_switch(text):
 
 
 class Router:
+    def last_answer(self,route):
+        if self.blocked or self.reselect:
+            return BLOCKED
+        if self.changing_selection():
+            return "正在切换项目或会话。"
+        cached=self.last_result if route is None else self.channel_results.get(route)
+        if cached or not self.thread_id or not self.ledger.data["keep"]:
+            return cached
+        origin=scope(route)
+        return next((r.get("result") for r in self.ledger.completed
+                     if r.get("scope")==origin and r.get("provider")==self.provider
+                     and r.get("thread")==self.thread_id and r.get("root")==str(self.root)
+                     and r.get("outcome")=="ok"),None)
+
     def picker(self,ctx):
         route=route_of(ctx)
         if route is None:
@@ -95,7 +119,8 @@ class Router:
     @staticmethod
     def transient_command(cmd):
         """Old choices and immediate controls must never be submitted to a model."""
-        return (not cmd or cmd.isdecimal() or progress_query(cmd) or last_query(cmd) or bool(resend(cmd))
+        return (not cmd or cmd.isdecimal() or progress_query(cmd) or last_query(cmd)
+                or bool(resend(cmd)) or bool(delivery_feedback(cmd)) or inbound_query(cmd)
                 or cmd in ("继续","确认","取消","放弃","待确认","跟随","留在原目录","允许","发送","下一页","上一页",
                            "停止","取消任务","停止任务","/stop","清空队列","/clearqueue",
                            "用量","今日用量","今天用了多少次","/usage","/status","补发结果",
@@ -117,15 +142,51 @@ class Router:
             if route is None:
                 self.context=ctx
                 self.last_message=int(time.time())
-        if not items and self.holds.handle(text.strip(),ctx,key):
-            return
         cmd=text.strip()
+        if route is None and inbound_query(cmd):
+            if items:
+                # Receive it as a standalone attachment and retain it for real instructions.
+                text=cmd=""
+            else:
+                with self.lock:
+                    self.holds.last_file_prompt=None
+                    if self.attachment_error or (self.incoming and not 0<=time.time()-self.incoming_at<=300):
+                        status="附件未收到或已过期。"
+                    elif self.incoming:
+                        status=f"收到 {len(self.incoming)} 个附件。"
+                    elif any(r.get("items") for r in self.journal.by_state("waiting")):
+                        status="正在接收附件。"
+                    elif re.search(r"附件|图|照片|文件",cmd):
+                        status="当前没有待处理的附件。"
+                    else:
+                        status="收到你的消息了。"
+                self.control(key,ctx,status)
+                return
+        feedback=delivery_feedback(cmd) if not items and route is None else None
+        if feedback=="ack":
+            with self.lock:
+                self.holds.last_file_prompt=None
+            return
+        if feedback=="stop":
+            self.control(key,ctx,self.stop_files())
+            return
+        if not items and self.holds.handle(cmd,ctx,key):
+            return
+        if not items and route is None and cmd in ("允许","发送") and not self.incoming:
+            self.control(key,ctx,"没有可确认的发送请求，任务或会话可能已变更。")
+            return
         retry_kind=resend(cmd) if not items else None
         if retry_kind:
             if isinstance(ctx,dict):
                 self.control(key,ctx,CHANNEL_ONLY)
                 return
-            if self.request_redelivery(cmd,retry_kind):
+            if self.request_redelivery(retry_kind):
+                return
+            with self.lock:
+                busy=not self.incoming and (self.active or self.session_wait or self.sending_batch
+                                            or self.pending.unfinished_tasks)
+            if busy:
+                self.control(key,ctx,self.report(ctx,brief=True),status="brief")
                 return
         retry=re.fullmatch(r"补做\s*[#＃]?([0-9]{0,12})",cmd)
         if not items and (retry or cmd=="定时记录"):
@@ -201,7 +262,10 @@ class Router:
                 with self.lock:
                     # The waiting row itself will acknowledge cancellation on its route.
                     deferred=self.session_wait is not None and self.wait_route==route
-                    response=self.desktop_stop()
+                    if route is None and not self.active and not self.session_wait and self.pending_files():
+                        response=self.stop_files()
+                    else:
+                        response=self.desktop_stop()
                 if not deferred:
                     self.control(key,ctx,response)
                 return
@@ -210,14 +274,12 @@ class Router:
                 return
             if cmd=="补发结果":
                 with self.lock:
-                    waiting_delivery=any(route_of(row["ctx"])==route
-                                         for row in self.journal.by_state("outbox"))
-                    if waiting_delivery:
-                        self.retry_routes.add(route)
-                        if route is None:
-                            for row in self.journal.by_state("outbox"):
-                                if row.get("files") and not isinstance(row["ctx"],dict):
-                                    self.retry_files.setdefault(row["key"],False)
+                    pending=self.pending_files() if route is None else None
+                    waiting_delivery=[row for row in self.journal.by_state("outbox")
+                                      if self.current_delivery(row,route) and not self.changing_selection()
+                                      and (not row.get("files") or row is pending)]
+                    for row in waiting_delivery:
+                        self.retry_requests.setdefault(row["key"],None)
                 if not waiting_delivery:
                     self.control(key,ctx,"没有待回传的结果。")
                 else:
@@ -226,7 +288,7 @@ class Router:
                 return
             if last_query(cmd):
                 with self.lock:
-                    last=self.last_result if route is None else self.channel_results.get(route)
+                    last=self.last_answer(route)
                 self.recall(key,ctx,last or "还没有可查看的任务结果。")
                 return
         if len(text)>32000 or len(items)>6:

@@ -6,11 +6,11 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 import re
+from app_version import VERSION
 
 ROOT = Path(__file__).resolve().parent
 SCRIPT = ROOT / "install.ps1"
 if os.environ.get("WEIQIAO_VERIFY_CANDIDATE")=="1":
-    from app_version import VERSION
     SCRIPT=ROOT/"dist"/("release-v"+VERSION)/"install-preview.ps1"
 
 
@@ -97,6 +97,11 @@ finally { $guard.Dispose() }
         self.check_upgrade("v0.4.0-rc.3","WEIQIAO_RC3_ZIP",
                            "c98c403452c4180ec61c45befa8ed71399987b1f1db55fea45cf7a59bf183ed8")
 
+    @unittest.skipUnless(os.environ.get("WEIQIAO_RC4_ZIP"),"requires verified RC4 portable ZIP")
+    def test_rc4_shortcut_and_custom_link(self):
+        self.check_upgrade("v0.4.0-rc.4","WEIQIAO_RC4_ZIP",
+                           "f0a2cde5f5c24f02d476d272e316623afeef6282a474dfc3a36adcde1a59916d")
+
     def check_upgrade(self,tag,env,sha):
         # Recreate the published layout without running an obsolete installer.
         import hashlib
@@ -111,6 +116,7 @@ finally { $guard.Dispose() }
         # Populate the fixture without requesting an exclusive directory rename.
         shutil.copytree(self.base/"Weiqiao",self.home/tag)
         self.env["WQ_PREVIOUS_TAG"]=tag
+        self.env["WQ_CANDIDATE_TAG"]="v"+VERSION
         self.env["WQ_TEMPLATE"]=str(ROOT/"install.ps1")
         output=self.run_ps(r"""
 $base=Join-Path (Get-Item -LiteralPath $env:LOCALAPPDATA).FullName 'Programs\Weiqiao'
@@ -128,7 +134,7 @@ if ($env:WEIQIAO_VERIFY_CANDIDATE -eq '1') {
     # Load installer functions via its already-running path for a pre-build test.
     $guard=[Threading.Mutex]::new($false,'Local\WeixinCodexChatSupervisorV2')
     try { . $env:WQ_TEMPLATE -NoShortcut } finally { $guard.Dispose() }
-    $version='v0.4.0-rc.4'
+    $version=$env:WQ_CANDIDATE_TAG
     $target=Join-Path $base $version
     $exe=Join-Path $target 'Weiqiao.exe'
     [void][IO.Directory]::CreateDirectory($target)

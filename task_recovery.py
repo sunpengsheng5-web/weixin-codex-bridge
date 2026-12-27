@@ -3,7 +3,8 @@ from pathlib import Path
 import threading
 import time
 
-from task_attachments import agrees_to_files, resend, choose, first_only, missing
+from task_attachments import agrees_to_files, resend
+from task_files import Notice
 
 
 MAX_WAIT = 15 * 60
@@ -46,6 +47,11 @@ def restore(journal):
     now = time.time()
     rows = {r["id"]: r for r in journal.rows.values()}
     for row in rows.values():
+        if row["state"]=="outbox" and row.get("submitting"):
+            # sendmessage may have been accepted right before process loss.
+            row.update(file_warning=True,unconfirmed=row.pop("submitting"))
+            row.pop("retry_at",None)
+            changed=True
         if row["state"] not in ("interrupted", "held", "waiting") or row.get("job"):
             continue
         selection = (row.get("provider", "codex"), row.get("selection"))
@@ -71,7 +77,8 @@ class HeldWork:
 
     def rows(self, origin):
         c = self.chat
-        return [r for r in c.journal.by_state("held") if same_scope(r, c.provider, origin)]
+        return [r for r in c.journal.by_state("held") if same_scope(r, c.provider, origin)
+                and (not r.get("file_reply") or (not c.changing_selection() and c.current_delivery(r,origin)))]
 
     def advance(self, parent):
         """A dependent item remains paused after its exact predecessor was confirmed."""
@@ -176,6 +183,8 @@ class HeldWork:
             moved = row["hold"] == "moved"
             exporting = row["hold"] == "export"
             prepared=exporting and bool(row.get("file_reply"))
+            if prepared and c.incoming and cmd not in ("取消","放弃","待确认"):
+                return False
             if prepared and yes and last_prompt!=row["id"]:
                 # A bare "好" after an unrelated message cannot grant file access.
                 yes=False
@@ -194,11 +203,17 @@ class HeldWork:
                        for menu in (picker.menu,picker.sessions)):
                     return False
             # A delivery complaint is not approval for a pending offer.
-            once=prepared and (yes or cmd=="发送" or (retry is not None and not missing(cmd) and not first_only(cmd)))
+            once=prepared and (yes or cmd=="发送" or (retry and retry.explicit))
             grant = "发送" if row.get("outside") else "允许"
             refresh = (cmd == "待确认" or (moved and not choice and not cancel)
                        or (exporting and cmd!=grant and not once and not cancel)
                        or previous is None or time.monotonic() - previous >= PROMPT_TTL)
+            selected=None
+            if prepared and retry and once and not refresh:
+                try:
+                    selected=retry.select(row["offered_files"])
+                except Notice:
+                    selected=[]
             if refresh:
                 result = None
             elif cancel:
@@ -210,8 +225,8 @@ class HeldWork:
             elif (row["selection"] != c.selection or row.get("thread") != c.thread_id
                     or not row.get("root") or Path(row["root"]) != c.root or c.blocked or c.reselect):
                 result = "项目或会话已变更，任务未执行。回复「取消」放弃这条任务。"
-            elif prepared and retry and not choose(row["offered_files"],retry):
-                result="这批附件里没有这种文件。"
+            elif selected==[]:
+                result="这批附件里没有你指定的文件。"
             else:
                 row.update(state="waiting", approved_at=time.time(), ctx=ctx, depends_on=None)
                 row.pop("hold", None)
@@ -221,8 +236,8 @@ class HeldWork:
                     row["export_ok"]=True
                     if prepared:
                         row["once"]=once
-                        if retry:
-                            row["offered_files"]=choose(row["offered_files"],retry)
+                        if selected:
+                            row["offered_files"]=selected
                 self.sent.pop(row["id"], None)
                 result = ""
             # Make the choice and its receipt durable together. A repeated reply

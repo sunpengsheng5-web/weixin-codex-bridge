@@ -86,13 +86,26 @@ class Ledger:
             counts[key] = max(0, counts.get(key, 0)-1)
 
     def finish(self, row, *, archived=False):
-        if self.data["keep"] and "attempt" in row:
+        if not self.data["keep"]:
+            return
+        item=None
+        if "attempt" in row:
             item=self.describe(row, sent=not archived)
             if archived:
                 item.update(delivery="仅本机",scope=None)
             self.completed.append(item)
             self.completed.sort(key=lambda item: item["number"], reverse=True)
             del self.completed[HISTORY_SIZE:]
+        elif not archived and row.get("retry_of"):
+            item=next((r for r in self.completed if r["number"]==row["retry_of"] and r["scope"]=="weixin"
+                       and r.get("thread")==row.get("thread") and r["root"]==row["root"]
+                       and r["provider"]=="codex"),None)
+        if item and not archived and row.get("accepted_files"):
+            # A plain "再发一次" repeats only the actual delivery, not every
+            # linked file the model mentioned. Do not store another path list.
+            item["last_files"]=[i for i,file in enumerate(item.get("artifacts",[]))
+                                if file in row["accepted_files"]]
+            item["file_selection"]=row.get("selection")
 
     @staticmethod
     def describe(row, sent=False):
@@ -116,7 +129,7 @@ class Ledger:
 
     @staticmethod
     def view(item):
-        info = {k: v for k, v in item.items() if k not in ("scope","artifacts")}
+        info = {k: v for k, v in item.items() if k not in ("scope","artifacts","last_files","file_selection")}
         path = Path(item["root"])
         state = item["outcome"]
         info.update(project=path.name or path.drive, agent=NAMES[item["provider"]],

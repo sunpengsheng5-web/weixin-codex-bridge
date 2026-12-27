@@ -17,8 +17,8 @@ from health import TASK_STATES
 from ilink import ILink, Expired
 from media import Media
 from task_delivery import Delivery
-from task_attachments import (choose, clean_claims, declined, first_only, fresh_screenshots, missing,
-                              previous, references, requested, resend, screenshot_folder)
+from task_attachments import (Followup, choose, clean_claims, declined, fresh_screenshots, previous,
+                              references, requested, resend, screenshot_folder, unlinked_screenshots, without_extras)
 from task_files import ExportApproval, Notice, authorize_export, fingerprint, local_path, safe_attachment, tidy
 from sessions import Catalog
 from project_picker import ProjectPicker, intent, session_reply
@@ -59,7 +59,13 @@ class Tasks(Router, Delivery):
         self.wake=threading.Event()
         self.sender=client or ILink()
         self.sender.connect(account)
-        self.media=Media(self.sender)
+        # A slow CDN or upload ticket must not hold up "状态" or "不用再发了".
+        # requests.Session is not shared by the two writers in production.
+        transfer=client or ILink()
+        if transfer is not self.sender:
+            transfer.connect(account)
+        self.media=Media(transfer)
+        self.media_lock=threading.Lock()
         self.catalog=Catalog()
         self.menus={name:(ProjectPicker(),{}) for name in PROVIDERS}
         self.hub=None
@@ -67,7 +73,8 @@ class Tasks(Router, Delivery):
         self.channels_ready=threading.Event()
         self.retry_routes=set()
         self.retry_numbers=set()
-        self.retry_files={}
+        self.retry_requests={}
+        self.sending_batch=None
         self.lock=threading.RLock()
         self.delivery_lock=threading.Lock()
         self.retry=threading.Event()
@@ -352,20 +359,26 @@ class Tasks(Router, Delivery):
             waiting=self.pending.qsize()
             unavailable=self.blocked or self.reselect
             active=self.active or self.session_wait
-            status=self._running_report(ctx) if active else (BLOCKED if unavailable else "空闲")
+            transfer=self.file_progress(ctx)
+            status=self._running_report(ctx) if active else (BLOCKED if unavailable else transfer or "空闲")
             if brief:
                 if active:
                     return status+(f"\n另有 {waiting} 项排队。" if waiting else "")
                 if waiting:
                     return f"有 {waiting} 项排队，尚未开始。"
+                if transfer:
+                    return transfer+"。"
                 held=self.holds.rows(route_of(ctx))
                 if held:
                     return f"{len(held)} 条任务待确认，发「待确认」查看。"
                 return BLOCKED if unavailable else self._recent_report(ctx)
             interrupted=self.journal.by_state("interrupted")
             pending=[r for r in self.journal.by_state("outbox")
-                     if route_of(r["ctx"])==route_of(ctx) and not r.get("refresh_status")]
+                     if self.current_delivery(r,route_of(ctx)) and not r.get("refresh_status")
+                     and not (r.get("files") and transfer)]
             detail=""
+            if transfer and active:
+                detail+="\n"+transfer
             held=self.holds.rows(route_of(ctx))
             if held:
                 detail+=f"\n待确认 {len(held)} 条 · 发「待确认」查看"
@@ -401,6 +414,8 @@ class Tasks(Router, Delivery):
         with self.lock:
             rows=[]
             counts={}
+            batches={}
+            transfer=self.pending_files()
             for state,label in (("running","运行中"),("waiting","排队中"),
                                 ("outbox","待回传"),("interrupted","已中断"),("held","待确认")):
                 entries=self.journal.by_state(state)
@@ -409,12 +424,21 @@ class Tasks(Router, Delivery):
                     path=Path(row["root"]) if row.get("root") else None
                     project=(path.name or path.drive) if path else "待选择"
                     preview=" ".join(self._safe_text(row["text"]).split()) or "微信附件"
-                    rows.append((label,project,preview[:80]))
+                    state_label=label
+                    if state=="outbox" and row.get("files") and not row.get("job") and not isinstance(row["ctx"],dict):
+                        batches[str(len(rows))]=row["id"]
+                        state_label="发送暂停" if row.get("file_warning") else "发送附件"
+                    if row.get("superseded"):
+                        state_label="已搁置"
+                    rows.append((state_label,project,preview[:80]))
             active=self.active is not None or self.session_wait is not None
             return dict(root=str(self.root),thread=self.thread_id or "",
                         provider=self.provider,deepseek_key_set=bool(self._deepseek_key),
                         blocked=bool(self.blocked or self.reselect),active=active,
-                        progress=self._live_progress()[0] if active else "空闲",
+                        progress=self._live_progress()[0] if active else self.file_progress(compact=True) or "空闲",
+                        transfer=transfer["id"] if transfer else None,batches=batches,
+                        transfer_paused=bool(transfer and self.paused_files(transfer)),
+                        current_held=len(self.holds.rows(None)),
                         elapsed=int(time.monotonic()-self.started) if active else 0,
                         calls=self.calls,budget=self.ledger.budget(),queue=rows,staged=len(self.staged),
                         deliveries=tuple(r["id"] for r in self.journal.by_state("outbox")),**counts)
@@ -589,14 +613,14 @@ class Tasks(Router, Delivery):
                 self.retry.clear()
                 routes,self.retry_routes=self.retry_routes,set()
                 numbers,self.retry_numbers=self.retry_numbers,set()
-                files,self.retry_files=self.retry_files,{}
+                requests,self.retry_requests=self.retry_requests,{}
                 selected=[r["key"] for r in self.journal.by_state("outbox")
                           if r.get("attempt",{}).get("number") in numbers
-                          and route_of(r["ctx"]) not in routes and r["key"] not in files]
-            for key,skip_first in files.items():
-                self.flush_results(key,refresh_context=True,skip_first=skip_first)
+                          and route_of(r["ctx"]) not in routes and r["key"] not in requests]
+            for key,request in requests.items():
+                self.flush_results(key,refresh_context=True,selected_chat=True,request=request)
             if routes:
-                self.flush_results(routes=routes,exclude=files)
+                self.flush_results(routes=routes,exclude=requests)
             for key in selected:
                 self.flush_results(key,refresh_context=True)
         with self.lock:
@@ -744,6 +768,8 @@ class Tasks(Router, Delivery):
             with self.lock:
                 row.update(root=str(self.root),thread=self.thread_id,selection=self.selection,
                            text=exc.request,switch=False,project=False,items=[])
+                if row.get("file_reply"):
+                    self.newer_answer(row)
                 pause(row,"export",export_target=exc.target,export_digest=exc.digest,outside=exc.outside)
                 self.store()
             self.holds.notify()
@@ -796,8 +822,16 @@ class Tasks(Router, Delivery):
             if len(text)>10500:
                 text=text[:10450]+"\n（消息过长，已截断。完整内容可在本机会话中查看。）"
             if answer and self.ledger.data["keep"] and not row.get("resend_files"):
-                if job and self.provider!="codex":
-                    self.profiles.setdefault("codex",{})["last"]=text
+                if job:
+                    # A scheduled job has its own thread. Only a matching, as yet
+                    # threadless Codex workspace may display it as the last result.
+                    if self.provider=="codex":
+                        if not self.thread_id and self.root==Path(job["root"]):
+                            self.last_result=text
+                    else:
+                        saved=self.profiles.setdefault("codex",{})
+                        if not saved.get("thread") and Path(saved.get("root",self.default))==Path(job["root"]):
+                            saved["last"]=text
                 elif isinstance(ctx,dict):
                     self.channel_results[ctx["route"]]=text
                 else:
@@ -808,6 +842,7 @@ class Tasks(Router, Delivery):
                 if not answer:
                     row["uncertain"]=True
             if answer and not job:
+                self.newer_answer(row)
                 self.holds.advance(row)
             row.update(state="outbox",result=text,answer=answer,offset=0)
             self.store()
@@ -840,9 +875,12 @@ class Tasks(Router, Delivery):
             self.blocked=False
             self.incoming=[]
             self.attachment_error=False
+            cached=self.last_result,self.channel_results
+            self.last_result,self.channel_results="",{}
             try:
                 self.store()
             except (RuntimeError,OSError):
+                self.last_result,self.channel_results=cached
                 self.root,self.thread_id,self.selection,self.incoming,self.attachment_error=old
                 self.blocked=True
                 for waiting,path,tid in staged:
@@ -1020,7 +1058,7 @@ class Tasks(Router, Delivery):
         if op in ("发文件","回传","/sendfile"):
             path=safe_attachment(local_path(arg,self.root,False))
             authorize_export(self,task,cmd,path)
-            with self.outgoing:
+            with self.media_lock:
                 try:
                     self.media.send(self.peer,ctx,path)
                 except Expired:
@@ -1045,42 +1083,76 @@ class Tasks(Router, Delivery):
         return reply
 
     def pending_files(self):
-        # Caller holds the task lock. An attachment retry never changes target.
-        return next((r for r in reversed(self.journal.by_state("outbox"))
-                     if r.get("files") and not r.get("job") and not isinstance(r["ctx"],dict)
-                     and r.get("provider","codex")==self.provider and Path(r["root"])==self.root
-                     and r.get("thread")==self.thread_id and r.get("selection")==self.selection),None)
+        """A short follow-up refers to the latest answer in this chat, not an old backlog."""
+        if self.changing_selection():
+            return None
+        row=next((r for r in reversed(self.journal.by_state("outbox"))
+                  if r.get("files") and self.current_delivery(r,None)),None)
+        if not row:
+            return None
+        for item in self.ledger.records(self.journal):
+            if (item["scope"]=="weixin" and item["provider"]==self.provider
+                    and item["thread"]==self.thread_id and Path(item["root"])==self.root
+                    and item.get("outcome")=="ok"):
+                if "attempt" in row:
+                    if item["number"]>row["attempt"]["number"]:
+                        return None
+                elif item.get("started",0)>row["created"]:
+                    return None
+                break
+        return row
 
-    def request_redelivery(self,cmd,category):
+    def request_redelivery(self,request):
         """Wake the delivery worker even if the agent is busy with another turn."""
         with self.lock:
             if self.provider!="codex" or self.blocked or self.reselect or self.incoming:
                 return False
             pending=self.pending_files()
-            if not pending or len(choose(pending["files"],category))!=len(pending["files"]):
+            if not pending or self.sending_batch==pending["id"]:
                 return False
             key=pending["key"]
-            self.retry_files[key]=self.retry_files.get(key,False) or first_only(cmd)
+            prior=self.retry_requests.get(key)
+            if (prior and prior.category==request.category=="images" and prior.positions
+                    and request.positions and not prior.explicit and not request.explicit):
+                numbers=tuple(dict.fromkeys(prior.positions+request.positions))
+                request=Followup("images",positions=numbers)
+            self.retry_requests[key]=request
             self.retry.set()
             self.wake.set()
             return True
 
-    def resend_files(self,row,cmd,category):
+    def resend_files(self,row,cmd,request):
         if self.provider!="codex" or self.blocked or self.reselect:
             raise Notice("请先选择原 Codex 会话。")
         with self.lock:
             pending=self.pending_files()
             records=list(self.ledger.completed)
         if pending:
-            if len(choose(pending["files"],category))!=len(pending["files"]):
-                raise Notice("有其他类型的附件待回传。发「补发结果」可继续。")
-            self.flush_results(pending["key"],refresh_context=True,skip_first=first_only(cmd))
+            self.flush_results(pending["key"],refresh_context=True,selected_chat=True,request=request)
             return None
-        files,legacy=previous(records,self.root,self.thread_id,category)
-        if first_only(cmd):
-            files=files[1:]
+        if request.pending_only:
+            raise Notice("当前没有剩余的待发附件。")
+        files,source,legacy=previous(records,self.root,self.thread_id)
+        sent=[]
+        if source:
+            row["retry_of"]=source["number"]
+            sent=[entry for i,entry in enumerate(files) if i in source.get("last_files",[])]
+            if request.category=="same":
+                files=sent or choose(files,requested(source.get("title","")))
+        if not files and not request.explicit and request.category=="same" and self.last_result:
+            text,_,_=references(self.last_result)
+            text,_=clean_claims(text)
+            if text:
+                raise Notice(text)
+        files=request.select(files)
         row["resend_files"]=True
-        return self.prepare_files(row,cmd,files,"附件已准备好。",confirm=legacy or missing(cmd))
+        if (request.explicit and files and source and source.get("file_selection")==self.selection
+                and all(file in sent for file in files)):
+            # The owner explicitly asked for another copy of these exact bytes.
+            # This does not grant access to other files or to the whole project.
+            row["files"]=files
+            return "附件已准备好。"
+        return self.prepare_files(row,cmd,files,"附件已准备好。",confirm=legacy)
 
     def handle(self,text,ctx,items,job,row):
         cmd=text.strip().replace("\u3000"," ")
@@ -1226,7 +1298,7 @@ class Tasks(Router, Delivery):
             cmd+=("\n通过微信回传时，请在最终回复里用 Markdown 列出实际存在的项目内成品，"
                   "图片用图片链接，其他文件用普通链接，路径用本机绝对路径。"
                   "微桥负责上传，勿声称已发送或让用户点击本机链接。")
-            if category=="images" and self.export_scope!=self.selection and not attachments:
+            if category=="images" and not attachments:
                 shots=screenshot_folder(task_title,root,row["id"])
                 if shots:
                     cmd+=("\n把用户明确索取的项目截图保存到下面的空目录，限 PNG 或 JPEG。"
@@ -1341,14 +1413,16 @@ class Tasks(Router, Delivery):
                 self.active=None
                 self.active_job=None
                 self.progress="空闲"
+        inspect_files=owner and not deliver and not declined(task_title)
+        result,linked,missed=references(result,root if inspect_files else None,quoted=bool(category))
         if shots:
-            # Remove only our own empty directory if the agent used existing links.
+            if inspect_files and not missed and not choose(linked,"images"):
+                photos,missed=unlinked_screenshots(shots,root)
+                linked=photos+linked
             try:
                 shots.rmdir()
             except OSError:
                 pass
-        inspect_files=owner and not deliver and not declined(task_title)
-        result,linked,missed=references(result,root if inspect_files else None,quoted=bool(category))
         result,claimed=clean_claims(result,requested=bool(category or deliver or linked))
         if deliver:
             row["files"]=[]
@@ -1375,7 +1449,8 @@ class Tasks(Router, Delivery):
             if missed:
                 result+="\n部分附件不可用或不在当前项目中，未发送。"
             if selected:
-                if category=="images" and self.ledger.data["keep"] and choose(linked,"archive"):
+                if (category=="images" and self.ledger.data["keep"] and choose(linked,"archive")
+                        and without_extras(task_title)==task_title):
                     result+="\n需要压缩包可回「发压缩包」。"
                 reply=result.strip() or "附件已准备好。"
                 if fresh_screenshots(shots,selected):

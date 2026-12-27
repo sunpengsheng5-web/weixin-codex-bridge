@@ -23,6 +23,10 @@ _CDN = "https://novac2c.cdn.weixin.qq.com/c2c"
 _SIZE_ERROR = "单个文件不能超过 25 MB。"
 
 
+class TransferCancelled(RuntimeError):
+    """The owner cancelled or the delivery was invalidated before sendmessage."""
+
+
 class UploadInterrupted(RuntimeError):
     """The upload failed before sendmessage. No message could have been delivered."""
 
@@ -199,7 +203,7 @@ class Media:
         return _store(folder, name, raw)
 
     def send(self, peer: str, context_token: str, path: Path, *, expected_digest=None,
-             client_id=None) -> str:
+             client_id=None, before_submit=None) -> str:
         account = self.client._reply_account(peer, context_token)
         path = Path(path)
         try:
@@ -241,5 +245,7 @@ class Media:
         else:
             attachment = {"media": ref, "file_name": path.name, "len": str(len(raw))}
             item = {"type": 4, "file_item": attachment}
+        if before_submit and not before_submit():
+            raise TransferCancelled("附件发送已停止。")
         self.client._send_item(peer, context_token, item, client_id=client_id)
         return "image" if image else "file"

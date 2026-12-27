@@ -621,7 +621,11 @@ class Workbench:
         sel=self.table.selection()
         if not sel or not self.w.chat:
             return
-        if self.tab==2:
+        if self.tab==1:
+            batch=self.snapshot.get("batches",{}).get(sel[0])
+            if batch:
+                self.attachments(batch)
+        elif self.tab==2:
             expected=self.session_roots.get(sel[0])
             if expected:
                 self.perform(lambda c:c.desktop_session(sel[0],expected))
@@ -700,7 +704,14 @@ class Workbench:
             if self.tab==2:
                 self.fill_table()
         busy=bool(snapshot.get("active"))
-        self.stop.enable(busy)
+        transfer=snapshot.get("transfer") if not busy else None
+        paused=bool(transfer and snapshot.get("transfer_paused"))
+        self.stop.cmd=(lambda:self.attachments(transfer)) if transfer else self.stop_task
+        action,icon=("查看附件","\ue723") if transfer else ("停止任务","\ue71a")
+        if self.stop.text!=action:
+            self.stop.text,self.stop.icon=action,icon
+            self.stop.draw()
+        self.stop.enable(busy or bool(transfer))
         if agent=="codex" and snapshot.get("thread"):
             if not self.open_chat.winfo_manager():
                 self.open_chat.pack(side="right")
@@ -715,14 +726,15 @@ class Workbench:
         if ok and not busy:
             if not online:
                 progress="收件未确认" if stale else "等待微信"
-            elif snapshot.get("held"):
-                progress=f"{snapshot['held']} 项待确认"
+            elif not transfer and (held:=snapshot.get("current_held",snapshot.get("held"))):
+                progress=f"{held} 项待确认"
         if busy:
             progress={"正在调用已连接的工具":"正在调用工具",
                       "正在修改工作目录内的文件":"正在修改文件"}.get(progress,progress)
             progress=(progress if len(progress)<=12 else progress[:11]+"…")+f"  {elapsed//60:02}:{elapsed%60:02}"
         self.run.config(text=progress)
-        self.run_dot.config(fg=theme.ACCENT if busy else theme.GREEN if online else theme.MUTED)
+        self.run_dot.config(fg=theme.AMBER if paused else theme.ACCENT if busy or transfer
+                            else theme.GREEN if online else theme.MUTED)
         budget=snapshot.get("budget",{})
         total=str(budget.get("used",snapshot.get("calls",0)))
         if budget.get("limit"):
@@ -908,6 +920,67 @@ class Workbench:
     def stop_task(self):
         if self.snapshot.get("active"):
             self.perform(lambda c:c.desktop_stop())
+
+    def attachments(self,batch):
+        from tasks import Notice
+        chat=self.w.chat
+        if not chat or chat.stopped():
+            return
+        try:
+            preview=chat.desktop_files(batch)
+        except Notice as exc:
+            self.notice(str(exc))
+            self.refresh()
+            return
+        u=self.u
+        win,box=self.dialog("微信附件")
+        can_send=preview["paused"] and preview["current"]
+        heading="待补发" if can_send else "已搁置" if not preview["current"] else "正在发送"
+        self.label(box,heading+f"  ·  {len(preview['entries'])} 个附件",theme.TEXT,16,True).pack(anchor="w")
+        project=self.label(box,preview["project"],theme.DIM,12)
+        project.config(wraplength=u(410),justify="left")
+        project.pack(anchor="w",pady=(u(4),u(13)))
+        self.rule(box)
+        choices={}
+        first=None
+        def apply(numbers):
+            if self.w.chat is chat:
+                self.perform(lambda c:c.desktop_update_files(preview,numbers))
+            win.destroy()
+
+        def selected():
+            return tuple(n for n,value in choices.items() if value.get())
+        for number,name in preview["entries"]:
+            line=tk.Frame(box,bg=theme.PANEL)
+            line.pack(fill="x",pady=u(7))
+            if number in preview["unknown"]:
+                self.label(line,"未确认",theme.AMBER,12).pack(side="right",padx=(u(12),0))
+            title=name if len(name)<=45 else name[:25]+"…"+name[-17:]
+            if not name.startswith((f"{number}-",f"{number}_",f"{number}.")):
+                title=f"{number}   {title}"
+            if can_send:
+                choices[number]=tk.BooleanVar(win,value=False)
+                control=tk.Checkbutton(line,text=title,variable=choices[number],
+                        command=lambda:send.enable(bool(selected())),bg=theme.PANEL,fg=theme.TEXT,
+                        activebackground=theme.SURFACE,activeforeground=theme.TEXT,selectcolor=theme.LOG,
+                        anchor="w",font=self.f(13),wraplength=u(395),justify="left",borderwidth=0,
+                        highlightthickness=1,highlightbackground=theme.PANEL,highlightcolor=theme.ACCENT)
+            else:
+                control=self.label(line,title,theme.TEXT,13)
+                control.config(wraplength=u(395),justify="left")
+            control.pack(side="left",fill="x",expand=True)
+            first=first or control
+        self.rule(box)
+        footer=tk.Frame(box,bg=theme.PANEL)
+        footer.pack(fill="x",pady=(u(15),0))
+        Button(self,footer,"停止发送",lambda:apply(None),flat=True).pack(side="left",padx=(0,u(65)))
+        if can_send:
+            send=Button(self,footer,"补发所选",lambda:apply(selected()),primary=True)
+            send.pack(side="right",padx=(u(8),0))
+            send.enable(False)
+        close=Button(self,footer,"关闭",win.destroy)
+        close.pack(side="right")
+        self.present(win,first if can_send else close)
 
     def clear_queue(self):
         if self.snapshot.get("waiting") and self.confirm("清空全部排队任务？"):
