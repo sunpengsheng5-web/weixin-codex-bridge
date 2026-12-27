@@ -74,6 +74,7 @@ class Tasks(Router, Delivery):
         self.retry_routes=set()
         self.retry_numbers=set()
         self.retry_requests={}
+        self.file_menu=None
         self.sending_batch=None
         self.lock=threading.RLock()
         self.delivery_lock=threading.Lock()
@@ -289,6 +290,7 @@ class Tasks(Router, Delivery):
                     self.retry.set()
                     self.wake.set()
             else:
+                self.file_menu=None
                 self.online.clear()
         if expired:
             self.close()
@@ -380,6 +382,8 @@ class Tasks(Router, Delivery):
             detail=""
             if transfer and active:
                 detail+="\n"+transfer
+            if route_of(ctx) is None and not transfer and (prior:=self.prior_file_note()):
+                detail+="\n"+prior
             held=self.holds.rows(route_of(ctx))
             if held:
                 detail+=f"\n待确认 {len(held)} 条 · 发「待确认」查看"
@@ -416,7 +420,7 @@ class Tasks(Router, Delivery):
             rows=[]
             counts={}
             batches={}
-            transfer=self.pending_files()
+            transfer=self.active_files() or self.pending_files()
             previous=None
             for state,label in (("running","运行中"),("waiting","排队中"),
                                 ("outbox","待回传"),("interrupted","已中断"),("held","待确认")):
@@ -873,6 +877,7 @@ class Tasks(Router, Delivery):
                 raise Notice("任务服务已停止，目录未变。")
             old=self.root,self.thread_id,self.selection,self.incoming,self.attachment_error
             staged=[]
+            self.file_menu=None
             self.root,self.thread_id=root,thread
             self.selection=selection
             if decision is not None:

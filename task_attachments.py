@@ -199,6 +199,43 @@ def resend(text):
     return Followup(category,explicit=True)
 
 
+@dataclass(frozen=True)
+class PendingChoice:
+    """Only a named earlier delivery or numbers from a displayed list."""
+    numbers: tuple[int,...] = ()
+    photos: Followup | None = None
+    count: int = 0
+
+
+_PRIOR = re.compile(
+    r"(?:请|麻烦)?(?:帮我|给我)?(?:把|将)?(?P<verb>补发|重发|再发)?"
+    r"(?:之前|此前|先前|上次(?=那)|上回(?=那))的?(?:那(?:一?批|(?P<count>[一二两三四五六几1-6])张))?"
+    r"(?P<what>截图|图片|照片|原图|图|附件)?(?P<tail>.*)")
+
+
+def pending_choice(text):
+    if len(text)>80:
+        return None
+    text=re.sub(r"(?<=[\d一二两三四五六])(?:[,，]|\s+)\s*(?=第?[\d一二两三四五六])","、",text)
+    cmd=_compact(text)
+    if cmd in ("待发","待发附件","待发送附件","查看附件","查看待发","查看待发附件","还有哪些附件没发"):
+        return PendingChoice()
+    n=r"(?:\d{1,3}|[一二两三四五六])"
+    if match:=re.fullmatch(rf"补发?({n}(?:(?:、|和|跟){n}){{0,5}})",cmd):
+        return PendingChoice(tuple(dict.fromkeys(map(_ordinal,re.findall(n,match[1])))))
+    match=_PRIOR.fullmatch(cmd)
+    if not match:
+        return None
+    tail=match["tail"]
+    if tail in ("","呢","没收到","没发完","还有吗","发我","发给我","发过来"):
+        return PendingChoice() if match["what"] or match["count"] else None
+    photos=resend((match["verb"] or "")+tail)
+    if photos and (photos.positions or photos.received or photos.ambiguous):
+        count=match["count"]
+        return PendingChoice(photos=photos,count=_ordinal(count) if count and count!="几" else 0)
+    return None
+
+
 def declined(text):
     return bool(_DECLINE.search(without_extras(text)) or _MENTION.search(text))
 

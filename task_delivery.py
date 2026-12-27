@@ -100,6 +100,7 @@ class Delivery:
         if ("attempt" not in row or row.get("job") or isinstance(row["ctx"],dict)
                 or row["attempt"]["provider"]!="codex"):
             return
+        self.file_menu=None
         for older in self.journal.by_state("held")+self.journal.by_state("outbox"):
             if (older is not row and (older.get("file_reply") or older.get("files"))
                     and self.current_delivery(older,None) and older["created"]<=row["created"]):
@@ -108,13 +109,22 @@ class Delivery:
                 self.retry_requests.pop(older["key"],None)
                 self.holds.sent.pop(older["id"],None)
 
+    def active_files(self):
+        if self.sending_batch is None and not self.retry_requests:
+            return None
+        return next((r for r in self.journal.by_state("outbox")
+                     if (r["id"]==self.sending_batch or (self.sending_batch is None
+                         and self.retry_requests.get(r["key"],(None,None))[1]))
+                     and r.get("files") and self.current_delivery(r,None,include_previous=True)),None)
+
     def stop_files(self):
         """Cancel this Weixin batch only, even while an upload is in progress."""
         with self.lock:
             held=next((r for r in reversed(self.holds.rows(None))
                        if r.get("file_reply") and self.current_delivery(r,None)),None)
-            row=self.pending_files()
-            if held and (not row or held["created"]>row["created"]):
+            active=self.active_files()
+            row=active or self.pending_files()
+            if held and not active and (not row or held["created"]>row["created"]):
                 self.holds.sent.pop(held["id"],None)
                 self.journal.finish(held,"cancelled")
             elif row:
@@ -129,7 +139,7 @@ class Delivery:
         return bool(row.get("file_warning") and row["id"]!=self.sending_batch)
 
     def desktop_files(self,batch):
-        """Local-only preview. A filename never goes into the status or activity log."""
+        """Owner preview. A filename never goes into the status or activity log."""
         with self.lock:
             row=next((r for r in self.journal.by_state("outbox") if r["id"]==batch and r.get("files")
                       and not r.get("job") and not isinstance(r["ctx"],dict)),None)
@@ -164,15 +174,92 @@ class Delivery:
             available={i for i,_ in preview["entries"]}
             if not numbers or any(type(n) is not int or n not in available for n in numbers):
                 raise Notice("请选择待发附件。")
-            self.retry_requests[row["key"]]=(Followup("all",True,tuple(numbers)),dict(preview))
-            self.retry.set()
-            self.wake.set()
+            self._queue_preview(row,preview,Followup("all",True,tuple(numbers)))
             return "已请求补发所选附件"
+
+    def _queue_preview(self,row,preview,request):
+        self.retry_requests[row["key"]]=(request,dict(preview))
+        self.retry.set()
+        self.wake.set()
+
+    def prior_file_note(self):
+        if not self.changing_selection() and any(
+                r.get("superseded") and r.get("files") and self.paused_files(r)
+                and self.current_delivery(r,None,include_previous=True)
+                for r in self.journal.by_state("outbox")):
+            return "此前有附件暂停发送，发「待发」查看。"
+        return ""
+
+    def _phone_choice(self,choice,menu):
+        if self.changing_selection() or self.blocked or self.reselect or self.provider!="codex":
+            raise Notice("请先选中原 Codex 会话。")
+        if choice.numbers:
+            if not menu or not 0<=time.monotonic()-menu[0]<300:
+                raise Notice("发「待发」查看当前列表。")
+            lookup=menu[1]
+            if not all(i in lookup for i in choice.numbers):
+                raise Notice("序号不在列表里，发「待发」重新查看。")
+            preview=lookup[choice.numbers[0]][0]
+            if not all(lookup[i][0] is preview for i in choice.numbers):
+                raise Notice("请一次只选同一批附件。发「待发」重新查看。")
+            self.desktop_update_files(preview,tuple(lookup[i][1] for i in choice.numbers))
+            return "",None
+        rows=[r for r in reversed(self.journal.by_state("outbox"))
+              if r.get("files") and self.paused_files(r) and r["key"] not in self.retry_requests
+              and self.current_delivery(r,None,include_previous=True)]
+        if not rows:
+            raise Notice("当前会话没有暂停发送的附件。")
+        # Only one already-authorized photo batch can be resolved by description.
+        # Never match by guessing a filename, scanning the workspace, or opening a held offer.
+        request=choice.photos
+        if (len(rows)==1 and rows[0].get("superseded") and request and not request.ambiguous
+                and not self.incoming and not self.sending_batch and not self.holds.rows(None)):
+            row=rows[0]
+            batch=file_order(row)
+            if (len(choose(batch,"images"))==len(batch) and choice.count in (0,len(batch))
+                    and len(batch)==len(row["files"])+row.get("image_count",0)+row.get("reported_count",0)):
+                wanted=request.select(batch)
+                preview=self.desktop_files(row["id"])
+                if request.received:
+                    self._queue_preview(row,preview,request)
+                else:
+                    self.desktop_update_files(preview,tuple(batch.index(item)+1 for item in wanted))
+                return "",None
+        lookup={}
+        lines=[]
+        offset=0
+        for row in rows:
+            preview=self.desktop_files(row["id"])
+            lines.append(time.strftime("%m-%d %H:%M",time.localtime(preview["created"])))
+            for i,name in preview["entries"]:
+                number=offset+i
+                lookup[number]=(preview,i)
+                flag=" · 未确认" if i in preview["unknown"] else ""
+                lines.append(f"{number}  {' '.join(name.split())}{flag}")
+            offset+=len(file_order(row))
+        if not lookup:
+            raise Notice("当前没有可选的附件。")
+        first=next(iter(lookup))
+        lines.append(f"回「补{first}」补发，多个序号用顿号隔开。" if len(lookup)>1 else f"回「补{first}」补发。")
+        return "\n".join(lines),lookup
+
+    def phone_files(self,ctx,choice,menu):
+        # Never replay an obsolete selection prompt from the persistent outbox.
+        with self.lock:
+            self.holds.last_file_prompt=None
+            try:
+                text,lookup=self._phone_choice(choice,menu)
+            except Notice as exc:
+                text,lookup=str(exc),None
+        if text and self.reply(ctx,text) and lookup:
+            with self.lock:
+                if self.context==ctx and self.online.is_set():
+                    self.file_menu=(time.monotonic(),lookup)
 
     def file_progress(self,ctx=None,*,compact=False):
         if isinstance(ctx,dict):
             return ""
-        row=self.pending_files()
+        row=self.active_files() or self.pending_files()
         if not row:
             return ""
         left=len(row["files"])
@@ -513,8 +600,8 @@ class Delivery:
                     continue
                 with self.lock:
                     if preview:
-                        # Only the desktop can select a named, older batch in the same chat.
-                        if (not preview["same_chat"] or not request or not request.positions
+                        # Compare the exact owner preview again after waiting for the worker.
+                        if (not preview["same_chat"] or not request or not (request.positions or request.received)
                                 or not row.get("files") or self.desktop_files(row["id"])!=preview):
                             continue
                     else:
@@ -543,6 +630,9 @@ class Delivery:
                     continue
                 refresh=row.get("refresh_status")
                 message=self.report(ctx,brief=refresh!="full") if refresh else row["result"]
+                if row.get("superseded") and row.get("file_batch"):
+                    # Preserve the old answer in the ledger without echoing it into today's chat.
+                    message=message.split("\n",1)[0] if row.get("accepted_files") or row.get("reported_count") else ""
                 parts=list(chunks(message))
                 for part in parts[row["offset"]:]:
                     if self.journal.rows.get(row["key"]) is not row:
@@ -585,11 +675,12 @@ class Delivery:
         return (not self.stopped() and self.online.is_set()
                 and self.journal.rows.get(row["key"]) is row and row["state"]=="outbox")
 
-    def _submit_file(self,row,name):
+    def _submit_file(self,row,name,*,manual=False):
         # The CDN upload alone never delivers a chat message. Persist exactly
         # which item is about to be submitted before contacting sendmessage.
         with self.lock:
-            if not self._can_upload(row):
+            if (not self._can_upload(row) or (manual and not row.get("job") and
+                    (self.changing_selection() or not self.current_delivery(row,None,include_previous=True)))):
                 return False
             row["submitting"]=name
             self.store()
@@ -658,7 +749,7 @@ class Delivery:
                                 seed+=f":copy:{copy}"
                             ident="weixin-codex-"+hashlib.sha256(seed.encode()).hexdigest()[:32]
                             delivered=self.media.send(self.peer,ctx,path,expected_digest=digest,client_id=ident,
-                                                      before_submit=lambda:self._submit_file(row,name))
+                                                      before_submit=lambda:self._submit_file(row,name,manual=manual))
                             if delivered not in ("image","file"):
                                 raise RuntimeError("微信未确认附件发送。")
                 except TransferCancelled:
@@ -699,7 +790,7 @@ class Delivery:
                     elif row.get("reported_count"):
                         row["result"]="已按你的反馈停止补发。"
                 self.store()
-            if partial and not delivered:
+            if (partial or row.get("superseded")) and not delivered:
                 self.reply(ctx,problem.strip())
         with self.lock:
             if self.journal.rows.get(row["key"]) is not row:
@@ -709,7 +800,8 @@ class Delivery:
             if partial and not any(item in row["files"] for item in selected):
                 return False
             index=row.get("upload_retries",0)
-            if not partial and not row.get("unconfirmed") and index<len(UPLOAD_RETRY):
+            if (not partial and not row.get("superseded")
+                    and not row.get("unconfirmed") and index<len(UPLOAD_RETRY)):
                 row.pop("file_warning",None)
                 row.update(retry_at=time.time()+UPLOAD_RETRY[index],upload_retries=index+1)
                 self.store()

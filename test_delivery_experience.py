@@ -342,6 +342,209 @@ class DeliveryExperience(TestCase):
         self.follow(s,"补发结果")
         self.assertEqual(s.sent_files(),s.files[1:3])
 
+    def prior_batch(self):
+        s=self.interrupted()
+        s.run_reply("概括新任务","新任务的结果")
+        self.assertTrue(s.c.journal.by_state("outbox")[0]["superseded"])
+        return s
+
+    def test_owner_can_finish_an_older_delivery_from_the_phone(self):
+        for text in ("之前的截图只收到第一张","之前那三张图，只收到了第1张。","上次那三张我只收到了第一张"):
+            with self.subTest(text=text):
+                s=self.prior_batch()
+                self.follow(s,text)
+                self.assertEqual(s.sent_files(),s.files[1:3])
+                self.assertFalse(s.c.journal.by_state("outbox"))
+                self.assertNotIn("运行截图",s.last)
+                self.assertNotIn("压缩包",s.last)
+                self.follow(s,"上次结果")
+                self.assertIn("新任务的结果",s.last)
+                self.assertEqual(s.c.calls,2)
+
+    def test_an_explicit_old_position_never_expands_to_other_files(self):
+        for text in ("补发之前的第二、三张","之前的截图，第2张和第3张没收到","之前那三张再发后两张"):
+            with self.subTest(text=text):
+                s=self.prior_batch()
+                self.follow(s,text)
+                self.assertEqual(s.sent_files(),s.files[1:3])
+                self.follow(s,"没收到")
+                self.assertEqual(s.sent_files(),s.files[1:3])
+                self.assertEqual(s.c.calls,2)
+
+    def test_phone_can_see_what_was_paused_and_choose_without_a_desktop(self):
+        for text in ("待发","查看附件","之前的图呢","之前的截图只收到一张","之前那两张只收到第一张"):
+            with self.subTest(text=text):
+                s=self.prior_batch()
+                self.follow(s,text)
+                self.assertIn(s.files[0].name,s.last)
+                self.assertIn("未确认",s.last)
+                self.assertIn("补",s.last)
+                self.assertNotIn(str(s.t.default),s.last)
+                s.t.media.send.assert_not_called()
+                self.follow(s,"补2、3")
+                self.assertEqual(s.sent_files(),s.files[1:3])
+                self.follow(s,"补2、3")
+                self.assertEqual(s.sent_files(),s.files[1:3])
+                self.assertEqual(s.c.calls,2)
+
+    def test_phone_preview_is_bound_to_the_visible_files_and_session(self):
+        for action in ("switch","restart","new","changed","expired","not delivered","disconnect"):
+            with self.subTest(action=action):
+                s=self.prior_batch()
+                if action=="not delivered":
+                    with patch.object(s.t.client,"send",side_effect=OSError):
+                        self.follow(s,"待发")
+                else:
+                    self.follow(s,"待发")
+                if action=="switch":
+                    s.c.choose_directory(str(s.t.project))
+                elif action=="restart":
+                    s.t.restart()
+                elif action=="new":
+                    s.run_reply("概括最近的进度","最新任务的结果")
+                elif action=="changed":
+                    s.c.journal.by_state("outbox")[0]["file_version"]=12
+                elif action=="disconnect":
+                    s.c.connection(False)
+                    s.c.connection(True)
+                calls=s.c.calls
+                now=time.monotonic()
+                with patch("time.monotonic",return_value=now+(600 if action=="expired" else 0)):
+                    self.follow(s,"补2")
+                s.t.media.send.assert_not_called()
+                self.assertTrue(s.c.pending.empty())
+                self.assertEqual(s.c.calls,calls)
+
+    def test_ordinary_followups_cannot_target_a_previous_batch_or_grant_access(self):
+        for text in ("待发","之前的截图只收到第一张","补2、3"):
+            s=self.chat(approved=False)
+            s.run_reply()
+            s.run_reply("概括最近的进度","这是新任务。")
+            self.follow(s,text)
+            s.t.media.send.assert_not_called()
+            self.assertNotIn(s.files[0].name,s.last)
+            self.assertNotEqual(s.c.export_scope,s.c.selection)
+            self.assertEqual(s.c.calls,2)
+
+    def test_a_reference_to_an_older_photo_cannot_release_an_unrelated_new_upload(self):
+        s=self.interrupted()
+        self.follow(s,"之前的图只收到第一张")
+        s.t.media.send.assert_not_called()
+        self.assertIn(s.files[1].name,s.last)
+        self.follow(s,"补2和3")
+        self.assertEqual(s.sent_files(),s.files[1:3])
+
+    def test_an_older_delivery_can_be_discovered_without_exposing_filenames(self):
+        s=self.prior_batch()
+        for text in ("状态","补发结果"):
+            self.follow(s,text)
+            self.assertIn("待发",s.last)
+            self.assertNotIn(s.files[0].name,s.last)
+        self.follow(s,"待发")
+        self.follow(s,"补二、三")
+        self.assertEqual(s.sent_files(),s.files[1:3])
+
+    def test_receiving_an_attachment_does_not_allow_a_prior_selection_to_export_it(self):
+        s=self.prior_batch()
+        s.c.incoming=[s.files[0]]
+        s.c.incoming_at=time.time()
+        self.follow(s,"之前的截图只收到第一张")
+        self.assertEqual(s.c.incoming,[s.files[0]])
+        self.assertIn(s.files[1].name,s.last)
+        s.t.media.send.assert_not_called()
+
+    def test_phone_picker_cannot_bypass_a_queued_or_completed_switch(self):
+        s=self.prior_batch()
+        self.follow(s,"待发")
+        s.t.receive("补2")
+        s.t.receive("切换目录 "+str(s.t.project))
+        s.c.tick()
+        s.t.media.send.assert_not_called()
+        s.t.process_next()
+        for text in ("待发","之前的截图只收到第一张","补2"):
+            self.follow(s,text)
+            self.assertNotIn(s.files[0].name,s.last)
+        s.t.media.send.assert_not_called()
+
+    def test_phone_numbering_is_unambiguous_across_multiple_batches(self):
+        s=self.prior_batch()
+        s.t.media.send.side_effect=OSError()
+        s.run_reply("把最新截图发我",text=f"![新图]({s.files[2]})")
+        s.t.media.send.side_effect=None
+        s.t.media.send.reset_mock()
+        s.run_reply("继续总结","第三次任务的结果。")
+        self.follow(s,"之前的截图只收到第一张")
+        s.t.media.send.assert_not_called()
+        self.assertIn(s.files[0].name,s.last)
+        self.assertIn(s.files[2].name,s.last)
+        self.follow(s,"补1、2")
+        s.t.media.send.assert_not_called()
+        self.follow(s,"待发")
+        self.follow(s,"补3、4")
+        self.assertEqual(s.sent_files(),s.files[1:3])
+
+    def test_older_upload_can_be_stopped_during_submission(self):
+        s=self.prior_batch()
+        def check(*args,**kw):
+            s.t.receive("发完了吗")
+            self.assertIn("1/3",s.last)
+            s.t.receive("停止")
+            self.assertIn("停止",s.last)
+            self.assertFalse(kw["before_submit"]())
+            return "image"
+        s.t.media.send.side_effect=check
+        self.follow(s,"之前的截图只收到第一张")
+        self.assertEqual(s.sent_files(),s.files[1:2])
+        self.assertFalse(s.c.journal.by_state("outbox"))
+
+    def test_a_second_failure_stays_selectable_without_repeating_the_delivered_photo(self):
+        from media import UploadInterrupted
+        s=self.prior_batch()
+        s.t.media.send.side_effect=[UploadInterrupted(),"image"]
+        self.follow(s,"之前的截图只收到第一张")
+        self.assertEqual(s.sent_files(),s.files[1:3])
+        self.follow(s,"待发")
+        self.assertIn(s.files[1].name,s.last)
+        self.assertNotIn(s.files[0].name,s.last)
+        self.assertNotIn(s.files[2].name,s.last)
+        s.t.media.send.side_effect=None
+        self.follow(s,"补2")
+        self.assertEqual(s.sent_files(),s.files[1:3]+s.files[1:2])
+        self.assertFalse(s.c.journal.by_state("outbox"))
+
+    def test_a_replaced_old_file_cannot_be_sent_or_hide_its_error(self):
+        s=self.prior_batch()
+        s.files[1].write_bytes(b"changed")
+        self.follow(s,"之前的截图只收到第一张")
+        self.assertEqual(s.sent_files(),s.files[2:3])
+        self.assertTrue(any("已失效或变更" in m[2] for m in s.t.client.sent))
+        self.assertNotIn("运行截图",s.last)
+
+    def test_older_photo_never_goes_to_a_switched_project_during_upload(self):
+        s=self.prior_batch()
+        def check(*args,**kw):
+            s.c.choose_directory(str(s.t.project))
+            self.assertFalse(kw["before_submit"]())
+            from media import TransferCancelled
+            raise TransferCancelled()
+        s.t.media.send.side_effect=check
+        self.follow(s,"之前的截图只收到第一张")
+        self.assertEqual(s.sent_files(),s.files[1:2])
+        self.assertEqual(len(s.c.journal.by_state("outbox")[0]["files"]),2)
+
+    def test_history_selection_is_a_local_control_not_a_model_instruction(self):
+        s=self.prior_batch()
+        s.c.bind_channels(f.Hub())
+        for text in ("待发","之前的截图只收到第一张","补2、3"):
+            self.assertTrue(s.c.transient_command(text))
+            self.assertTrue(s.c.channel_message("first","id:"+text,text))
+            self.assertIn("微信",s.c.hub.sent[-1][1])
+            self.assertNotIn(s.files[0].name,s.c.hub.sent[-1][1])
+            self.assertTrue(s.c.pending.empty())
+        for text in ("之前的截图只收到第一张，帮我检查网关","把之前的截图发给同事","别补发之前的第2张","补2道题"):
+            self.assertFalse(s.c.transient_command(text))
+        s.t.media.send.assert_not_called()
+
     def test_zip_is_not_a_screenshot_of_a_report(self):
         s=self.chat()
         s.run_reply("把测试报告的截图发我看看")

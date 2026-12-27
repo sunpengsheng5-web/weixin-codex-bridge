@@ -4,7 +4,7 @@ import secrets
 import time
 
 from project_picker import ProjectPicker, session_reply
-from task_attachments import delivery_feedback, resend
+from task_attachments import delivery_feedback, pending_choice, resend
 from task_ledger import scope
 from task_recovery import route as route_of
 
@@ -27,7 +27,7 @@ HELP = r"""直接发任务即可操作本机 Codex，例如「在当前目录创
 切换目录 D:\Projects\demo
 文件
 直接发图片或文件，随后发处理要求。
-发原图 / 发压缩包 / 补发附件
+发原图 / 发压缩包 / 补发附件 / 待发
 发文件 路径
 交付 任务描述（将本次新生成的文件发回微信）
 进度和管理
@@ -120,7 +120,7 @@ class Router:
     def transient_command(cmd):
         """Old choices and immediate controls must never be submitted to a model."""
         return (not cmd or cmd.isdecimal() or progress_query(cmd) or last_query(cmd)
-                or bool(resend(cmd)) or bool(delivery_feedback(cmd)) or inbound_query(cmd)
+                or bool(resend(cmd)) or bool(pending_choice(cmd)) or bool(delivery_feedback(cmd)) or inbound_query(cmd)
                 or cmd in ("继续","确认","取消","放弃","待确认","跟随","留在原目录","允许","发送","下一页","上一页",
                            "停止","取消任务","停止任务","/stop","清空队列","/clearqueue",
                            "用量","今日用量","今天用了多少次","/usage","/status","补发结果",
@@ -143,6 +143,16 @@ class Router:
                 self.context=ctx
                 self.last_message=int(time.time())
         cmd=text.strip()
+        choice=pending_choice(cmd) if not items else None
+        if route is None:
+            with self.lock:
+                menu,self.file_menu=self.file_menu,None
+        if choice:
+            if route is not None:
+                self.control(key,ctx,CHANNEL_ONLY)
+            else:
+                self.phone_files(ctx,choice,menu)
+            return
         if route is None and inbound_query(cmd):
             if items:
                 # Receive it as a standalone attachment and retain it for real instructions.
@@ -262,7 +272,8 @@ class Router:
                 with self.lock:
                     # The waiting row itself will acknowledge cancellation on its route.
                     deferred=self.session_wait is not None and self.wait_route==route
-                    if route is None and not self.active and not self.session_wait and self.pending_files():
+                    if (route is None and not self.active and not self.session_wait
+                            and (self.active_files() or self.pending_files())):
                         response=self.stop_files()
                     else:
                         response=self.desktop_stop()
@@ -280,8 +291,9 @@ class Router:
                                       and (not row.get("files") or row is pending)]
                     for row in waiting_delivery:
                         self.retry_requests.setdefault(row["key"],(None,None))
+                    prior=self.prior_file_note() if route is None and not waiting_delivery else ""
                 if not waiting_delivery:
-                    self.control(key,ctx,"没有待回传的结果。")
+                    self.control(key,ctx,prior or "没有待回传的结果。")
                 else:
                     self.retry.set()
                     self.wake.set()
