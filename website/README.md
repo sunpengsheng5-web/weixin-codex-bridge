@@ -23,6 +23,12 @@ py -3.12 -B -m http.server 8018 --bind 127.0.0.1 --directory $preview
 
 脚本先比对原包与网站清单，再用临时目录生成网站，仅在回环地址服务。在中文版和英文版分别用 320px 与 1280px 窗口，检查正确包、版本不符、一键查看匹配版本、文件截断、同大小文件损坏、连续选取与浏览器缺少校验能力的提示。测试只改动临时副本，选文件后若页面发起网络请求，测试即失败。
 
+## 公开附件检查
+
+运行 `py -3.12 -B -m website.check_releases` 从公开地址匿名下载两个版本的 Windows ZIP 和清单。候选版还会核对发布清单、源代码提交、安装脚本和程序内的构建信息。该检查不会执行下载的程序或脚本。加 `--dist dist` 可以只核对已有的本地文件。
+
+[Published downloads](../.github/workflows/published-downloads.yml) 在主分支更新网站版本清单或检查脚本时运行，也可在 GitHub Actions 手动触发。发布新版本时先准备好 Release 资产，再更新主分支和网站。Windows 离线回归仍然独立运行。
+
 ## 发布流程
 
 1. 先确认对应的 GitHub Release 已公开。核对 Windows ZIP 的字节数和 SHA-256，安装脚本、说明和下载按钮必须指向同一版本。
