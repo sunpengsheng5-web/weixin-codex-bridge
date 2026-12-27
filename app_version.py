@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-VERSION = "0.4.0-rc.3"
+VERSION = "0.4.0-rc.4"
 
 
 def build_revision():

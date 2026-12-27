@@ -162,6 +162,7 @@ function Install-WeiqiaoShortcut([string]$Exe, [string]$Programs) {
             $known[(Join-Path $base 'v0.3.0\Weiqiao.exe')] = '9989c12fa739878d6859454856d9caf8fd53be1ff0a174673d3234fc47e939e2'
             $known[(Join-Path $base 'v0.4.0-rc.1\Weiqiao.exe')] = '254d91a7142eae26398974e6de5e0fb6c197e4b89b3377ffe284957d0e28c326'
             $known[(Join-Path $base 'v0.4.0-rc.2\Weiqiao.exe')] = 'f0f742ebd2bfb2529a94bdf68decbeea6376500a95a9623b4dc348d8a73bc275'
+            $known[(Join-Path $base 'v0.4.0-rc.3\Weiqiao.exe')] = '83159e550d6cc8838135ed6ad5d12ade53bd75424526ccdb15e72c3b112ae1f1'
         }
         if (!$legacy -or !$known.ContainsKey($legacy) -or $previous.Arguments -or
             $previous.WorkingDirectory -ne [IO.Path]::GetDirectoryName($legacy) -or

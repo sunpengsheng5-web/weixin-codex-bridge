@@ -30,7 +30,36 @@ _GENERIC_CLAIM = re.compile(r"已(?:经)?(?:直接|通过微信|重新|全部)?(
 _PHOTO = re.compile(r"截[张个]?图|截屏|屏幕快照|照片|图片|原图|效果图|运行图|预览图|海报|图像|张图|发图")
 _ZIP = re.compile(r"压缩包|[zZ][iI][pP]")
 _FILE = re.compile(r"文件|附件|表格|报告|文档|报表|pdf|ppt|excel",re.I)
-_DECLINE = re.compile(r"不要|别发|不发|不用|无需|禁止|先不|只要路径|只发链接|不需要")
+_DECLINE = re.compile(r"不要|别发|不发|不用|无需|禁止|先不|只要路径|只发链接|不需要|不能|别给|不准|只问")
+_MISSING = re.compile(
+    r"(?:我|微信|手机|这里|这边)?(?:还是|依然|一直|刚才|还|都)?"
+    r"(?:没(?:有)?(?:收到|看见|看到)|收不到|看不到)(?:图|图片|截图|照片|文件|附件|压缩包)?(?:啊|呀|呢)?"
+    r"|(?:图|图片|截图|照片|文件|附件|压缩包)(?:还是|还)?(?:没(?:有)?收到|没到|收不到|看不到|呢)")
+_FIRST_ONLY = re.compile(
+    r"(?:我)?(?:就|只)(?:收到|看到|有|收到了|看到了)第[一1]张(?:图|图片|截图)?"
+    r"(?:剩下的呢|还有两张呢|还有呢|其他的呢|再发剩下的|把剩下的发(?:我|过来))?")
+_URGE = re.compile(
+    r"(?:请|麻烦|你)?(?:抓紧|赶快|赶紧|快点|快|直接|再|重新)(?:把|将)?"
+    r"(?:我要的|刚才的|剩下的|那几张|这几张|之前的)?(?:图片|截图|照片|原图|压缩包|附件|文件)?"
+    r"(?:给我)?(?:发过来|发来|发给我|发我|发一下|发一遍|发出来|发)(?:吧|啊|呀)?")
+
+
+def _compact(text):
+    return re.sub(r"[\s，,。！!？?]+","",text) if len(text)<=80 else ""
+
+
+def missing(text):
+    return bool(_MISSING.fullmatch(_compact(text)))
+
+
+def first_only(text):
+    return bool(_FIRST_ONLY.fullmatch(_compact(text)))
+
+
+def agrees_to_files(text):
+    return _compact(text) in ("好","好的","行","行啊","可以","可以发","发吧","好发吧","给我发吧",
+                              "发给我吧","发送吧","确认发送","直接发吧","对发吧","确认")
+
 # Only a stand-alone follow-up can use previous files. New instructions go through normally.
 _RESEND = re.compile(
     r"(?:下载不了|无法下载|打不开|链接(?:不对|打不开|失效了?)|没收到)?(?:请|麻烦)?(?:你)?"
@@ -48,9 +77,12 @@ def kind(text):
 
 
 def resend(text):
-    if len(text)>80:
-        return None
-    compact=re.sub(r"[\s，,。！!？?]+","",text)
+    compact=_compact(text)
+    if first_only(text):
+        return "images"
+    if missing(text) or _URGE.fullmatch(compact) or re.fullmatch(
+            r"(?:我)?(?:只|就)(?:收到|看到|有)了?[一1]张(?:图|图片|截图)?(?:剩下的呢|还有呢)?",compact):
+        return kind(compact)
     if not _RESEND.fullmatch(compact) or "发" not in compact:
         return None
     if not re.search(r"图|照片|附件|文件|压缩包|zip|下载|链接|对话|微信|重发|补发|没收到|直接发",compact,re.I):
@@ -63,13 +95,47 @@ def declined(text):
 
 
 def requested(text):
-    if declined(text):
+    if declined(text) or re.search(r"怎么|如何|为什么|能否教|教我",text):
         return None
     if not re.search(r"发我|发给我|给我发|发到微信|发过来|回传|发来|发送|发一下|给我看|给我瞧|让我看|截[个张]图|发[一两几三]?张",text):
         return None
     if _PHOTO.search(text) or _ZIP.search(text) or _FILE.search(text):
         return kind(text)
     return None
+
+
+def screenshot_folder(text,root,ident):
+    """A direct request can authorize just the screenshots made for this reply."""
+    if (declined(text) or len(text)>128 or not re.search(r"截[张个]?图|截屏",text)
+            or not re.search(r"发我|发给我|发到微信|给我发|发过来|发来|直接回传",text)
+            or re.search(r"[\n\r\x60「」“”‘’<>：:？?]|能不能|提示词|示例|假如|如果|比如|翻译|原文|改写|权限|自动发",text)):
+        return None
+    target=root/"微信交付"/("截图-"+ident)
+    try:
+        if target.resolve()!=target or target.parent.is_junction() or target.parent.is_symlink():
+            return None
+        target.mkdir(parents=True,exist_ok=False)
+        return target
+    except (OSError,RuntimeError,ValueError):
+        return None
+
+
+def fresh_screenshots(folder,files):
+    if not folder or not files:
+        return False
+    from PIL import Image
+    for name,digest in files:
+        path=Path(name)
+        if path.parent!=folder or path.suffix.lower() not in {".png",".jpg",".jpeg"}:
+            return False
+        try:
+            if fingerprint(path)!=digest:
+                return False
+            with Image.open(path,formats=["PNG","JPEG"]) as image:
+                image.verify()
+        except (Notice,OSError,ValueError,RuntimeError,SyntaxError,Image.DecompressionBombError):
+            return False
+    return True
 
 
 def choose(files,category):

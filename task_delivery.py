@@ -6,11 +6,13 @@ import time
 
 from bridge import chunks
 from ilink import Expired
+from media import UploadInterrupted
 from task_attachments import clean_claims, references
 from task_files import Notice, fingerprint
 from task_recovery import MAX_HELD, pause, route as route_of
 
 TEXT_RETRY = (5, 20, 60)
+UPLOAD_RETRY = (3, 12, 30)
 MAX_STAGED = 256
 MAX_RESULTS = 64
 
@@ -319,12 +321,14 @@ class Delivery:
             self.emit("delivery")
         return False
 
-    def flush_results(self,key=None,routes=None,refresh_context=False,due_only=False):
+    def flush_results(self,key=None,routes=None,refresh_context=False,due_only=False,*,skip_first=False,exclude=()):
         with self.delivery_lock:
             self.prune_routes()
             with self.lock:
                 rows=self.journal.by_state("outbox")
             for row in rows:
+                if row["key"] in exclude:
+                    continue
                 if self.journal.rows.get(row["key"]) is not row:
                     continue
                 if due_only and row.get("retry_at",float("inf"))>time.time():
@@ -339,7 +343,7 @@ class Delivery:
                 if not ctx:
                     self.emit("delivery")
                     continue
-                if not self.send_files(row,ctx):
+                if not self.send_files(row,ctx,manual=refresh_context,skip_first=skip_first):
                     continue
                 refresh=row.get("refresh_status")
                 message=self.report(ctx,brief=refresh!="full") if refresh else row["result"]
@@ -381,13 +385,23 @@ class Delivery:
                     if row["answer"]:
                         self.emit("replied")
 
-    def send_files(self,row,ctx):
+    def send_files(self,row,ctx,*,manual=False,skip_first=False):
         if isinstance(ctx,dict) and row.get("files"):
             return False
         if not row.get("files"):
             return True
-        while row.get("files"):
-            name,digest=row["files"][0]
+        with self.lock:
+            row.pop("retry_at",None)
+            # RC3 could leave the first image queued after the owner saw it.
+            # Only an explicit report about the first image can resolve that ambiguity.
+            reported=(skip_first and row.get("file_warning") and not row.get("image_count")
+                      and row.get("unconfirmed",row["files"][0][0])==row["files"][0][0])
+            if manual:
+                row.pop("file_warning",None)
+                row.pop("unconfirmed",None)
+                row.pop("upload_retries",None)
+        for entry in list(row["files"]):
+            name,digest=entry
             path=Path(name)
             delivered=None
             try:
@@ -395,33 +409,44 @@ class Delivery:
                     raise Notice("文件已变更。")
             except (OSError,Notice,RuntimeError):
                 problem=f"\n附件 {path.name} 已失效或变更，未发送。"
+                reported=False
             else:
                 try:
-                    with self.outgoing:
-                        if self.stopped() or not self.online.is_set():
-                            return False
-                        seed=f"{self.owner_key}:{row['id']}:file:{name}:{digest}"
-                        ident="weixin-codex-"+hashlib.sha256(seed.encode()).hexdigest()[:32]
-                        delivered=self.media.send(self.peer,ctx,path,expected_digest=digest,client_id=ident)
-                        if delivered not in ("image","file"):
-                            raise RuntimeError("微信未确认附件发送。")
+                    if row.get("file_warning"):
+                        # A reconnect alone cannot establish whether sendmessage
+                        # succeeded. Do not replay an uncertain batch on startup.
+                        return False
+                    if reported:
+                        delivered="image"
+                        reported=False
+                    else:
+                        with self.outgoing:
+                            if self.stopped() or not self.online.is_set():
+                                return False
+                            seed=f"{self.owner_key}:{row['id']}:file:{name}:{digest}"
+                            ident="weixin-codex-"+hashlib.sha256(seed.encode()).hexdigest()[:32]
+                            delivered=self.media.send(self.peer,ctx,path,expected_digest=digest,client_id=ident)
+                            if delivered not in ("image","file"):
+                                raise RuntimeError("微信未确认附件发送。")
                 except Expired:
                     self.connection(False,expired=True)
                     return False
+                except UploadInterrupted:
+                    # No sendmessage request was made. Continue this batch and
+                    # leave only the failed uploads for the timer.
+                    continue
                 except (OSError,RuntimeError):
-                    self.emit("delivery")
-                    if not row.get("file_warning") and self.reply(ctx,"微信尚未确认附件发送。发「补发结果」可继续，无需重做。"):
-                        with self.lock:
-                            row["file_warning"]=True
-                            self.store()
-                    return False
+                    with self.lock:
+                        row["unconfirmed"]=name
+                    break
             with self.lock:
                 if delivered:
                     count=delivered+"_count"
                     row[count]=row.get(count,0)+1
+                    self.last_delivery=int(time.time())
                 else:
                     row["result"]+=problem
-                row["files"].pop(0)
+                row["files"].remove(entry)
                 if not row["files"]:
                     counts=[f"{row[k]} {label}" for k,label in
                             (("image_count","张图片"),("file_count","个文件")) if row.get(k)]
@@ -429,4 +454,20 @@ class Delivery:
                         body=row["result"].removeprefix("附件已准备好。").strip()
                         row["result"]=("已发送"+"、".join(counts)+"。\n"+body).strip()
                 self.store()
-        return True
+        with self.lock:
+            if not row["files"]:
+                return True
+            index=row.get("upload_retries",0)
+            if not row.get("unconfirmed") and index<len(UPLOAD_RETRY):
+                row.update(retry_at=time.time()+UPLOAD_RETRY[index],upload_retries=index+1)
+                self.store()
+                return False
+            row["file_warning"]=True
+            self.store()
+            sent=row.get("image_count",0)+row.get("file_count",0)
+            prefix=f"微信已确认 {sent} 个附件。" if sent else ""
+            note=("微信未返回发送结果，已暂停重发以免重复。" if row.get("unconfirmed")
+                  else f"重试后仍有 {len(row['files'])} 个附件上传失败。")
+        self.emit("delivery")
+        self.reply(ctx,prefix+note)
+        return False

@@ -92,6 +92,11 @@ finally { $guard.Dispose() }
         self.check_upgrade("v0.4.0-rc.2","WEIQIAO_RC2_ZIP",
                            "54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c")
 
+    @unittest.skipUnless(os.environ.get("WEIQIAO_RC3_ZIP"),"requires verified RC3 portable ZIP")
+    def test_rc3_shortcut_and_custom_link(self):
+        self.check_upgrade("v0.4.0-rc.3","WEIQIAO_RC3_ZIP",
+                           "c98c403452c4180ec61c45befa8ed71399987b1f1db55fea45cf7a59bf183ed8")
+
     def check_upgrade(self,tag,env,sha):
         # Recreate the published layout without running an obsolete installer.
         import hashlib
@@ -123,7 +128,7 @@ if ($env:WEIQIAO_VERIFY_CANDIDATE -eq '1') {
     # Load installer functions via its already-running path for a pre-build test.
     $guard=[Threading.Mutex]::new($false,'Local\WeixinCodexChatSupervisorV2')
     try { . $env:WQ_TEMPLATE -NoShortcut } finally { $guard.Dispose() }
-    $version='v0.4.0-rc.3'
+    $version='v0.4.0-rc.4'
     $target=Join-Path $base $version
     $exe=Join-Path $target 'Weiqiao.exe'
     [void][IO.Directory]::CreateDirectory($target)

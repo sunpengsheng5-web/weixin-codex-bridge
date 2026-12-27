@@ -17,7 +17,8 @@ from health import TASK_STATES
 from ilink import ILink, Expired
 from media import Media
 from task_delivery import Delivery
-from task_attachments import choose, clean_claims, declined, previous, references, requested, resend
+from task_attachments import (choose, clean_claims, declined, first_only, fresh_screenshots, missing,
+                              previous, references, requested, resend, screenshot_folder)
 from task_files import ExportApproval, Notice, authorize_export, fingerprint, local_path, safe_attachment, tidy
 from sessions import Catalog
 from project_picker import ProjectPicker, intent, session_reply
@@ -66,6 +67,7 @@ class Tasks(Router, Delivery):
         self.channels_ready=threading.Event()
         self.retry_routes=set()
         self.retry_numbers=set()
+        self.retry_files={}
         self.lock=threading.RLock()
         self.delivery_lock=threading.Lock()
         self.retry=threading.Event()
@@ -587,11 +589,14 @@ class Tasks(Router, Delivery):
                 self.retry.clear()
                 routes,self.retry_routes=self.retry_routes,set()
                 numbers,self.retry_numbers=self.retry_numbers,set()
+                files,self.retry_files=self.retry_files,{}
                 selected=[r["key"] for r in self.journal.by_state("outbox")
                           if r.get("attempt",{}).get("number") in numbers
-                          and route_of(r["ctx"]) not in routes]
+                          and route_of(r["ctx"]) not in routes and r["key"] not in files]
+            for key,skip_first in files.items():
+                self.flush_results(key,refresh_context=True,skip_first=skip_first)
             if routes:
-                self.flush_results(routes=routes)
+                self.flush_results(routes=routes,exclude=files)
             for key in selected:
                 self.flush_results(key,refresh_context=True)
         with self.lock:
@@ -1039,23 +1044,43 @@ class Tasks(Router, Delivery):
         row["files"]=files
         return reply
 
+    def pending_files(self):
+        # Caller holds the task lock. An attachment retry never changes target.
+        return next((r for r in reversed(self.journal.by_state("outbox"))
+                     if r.get("files") and not r.get("job") and not isinstance(r["ctx"],dict)
+                     and r.get("provider","codex")==self.provider and Path(r["root"])==self.root
+                     and r.get("thread")==self.thread_id and r.get("selection")==self.selection),None)
+
+    def request_redelivery(self,cmd,category):
+        """Wake the delivery worker even if the agent is busy with another turn."""
+        with self.lock:
+            if self.provider!="codex" or self.blocked or self.reselect or self.incoming:
+                return False
+            pending=self.pending_files()
+            if not pending or len(choose(pending["files"],category))!=len(pending["files"]):
+                return False
+            key=pending["key"]
+            self.retry_files[key]=self.retry_files.get(key,False) or first_only(cmd)
+            self.retry.set()
+            self.wake.set()
+            return True
+
     def resend_files(self,row,cmd,category):
         if self.provider!="codex" or self.blocked or self.reselect:
             raise Notice("请先选择原 Codex 会话。")
         with self.lock:
-            pending=next((r for r in reversed(self.journal.by_state("outbox"))
-                          if r.get("files") and not r.get("job") and not isinstance(r["ctx"],dict)
-                          and r.get("provider","codex")==self.provider and Path(r["root"])==self.root
-                          and r.get("thread")==self.thread_id and r.get("selection")==self.selection),None)
+            pending=self.pending_files()
             records=list(self.ledger.completed)
         if pending:
             if len(choose(pending["files"],category))!=len(pending["files"]):
                 raise Notice("有其他类型的附件待回传。发「补发结果」可继续。")
-            self.flush_results(pending["key"],refresh_context=True)
+            self.flush_results(pending["key"],refresh_context=True,skip_first=first_only(cmd))
             return None
         files,legacy=previous(records,self.root,self.thread_id,category)
+        if first_only(cmd):
+            files=files[1:]
         row["resend_files"]=True
-        return self.prepare_files(row,cmd,files,"附件已准备好。",confirm=legacy)
+        return self.prepare_files(row,cmd,files,"附件已准备好。",confirm=legacy or missing(cmd))
 
     def handle(self,text,ctx,items,job,row):
         cmd=text.strip().replace("\u3000"," ")
@@ -1196,10 +1221,17 @@ class Tasks(Router, Delivery):
         deliver=cmd.startswith("交付 ") or cmd.startswith("/deliver ")
         owner=not job and not isinstance(ctx,dict) and self.provider=="codex"
         category=requested(cmd) if owner and not deliver else None
+        shots=None
         if category:
             cmd+=("\n通过微信回传时，请在最终回复里用 Markdown 列出实际存在的项目内成品，"
                   "图片用图片链接，其他文件用普通链接，路径用本机绝对路径。"
                   "微桥负责上传，勿声称已发送或让用户点击本机链接。")
+            if category=="images" and self.export_scope!=self.selection and not attachments:
+                shots=screenshot_folder(task_title,root,row["id"])
+                if shots:
+                    cmd+=("\n把用户明确索取的项目截图保存到下面的空目录，限 PNG 或 JPEG。"
+                          "只链接这些截图，不要自行调用微信接口。"
+                          f"\n本次截图目录：{shots}")
         if deliver:
             if not job:
                 authorize_export(self,row,cmd)
@@ -1309,6 +1341,12 @@ class Tasks(Router, Delivery):
                 self.active=None
                 self.active_job=None
                 self.progress="空闲"
+        if shots:
+            # Remove only our own empty directory if the agent used existing links.
+            try:
+                shots.rmdir()
+            except OSError:
+                pass
         inspect_files=owner and not deliver and not declined(task_title)
         result,linked,missed=references(result,root if inspect_files else None,quoted=bool(category))
         result,claimed=clean_claims(result,requested=bool(category or deliver or linked))
@@ -1339,7 +1377,11 @@ class Tasks(Router, Delivery):
             if selected:
                 if category=="images" and self.ledger.data["keep"] and choose(linked,"archive"):
                     result+="\n需要压缩包可回「发压缩包」。"
-                return self.prepare_files(row,task_title,selected,result.strip() or "附件已准备好。")
+                reply=result.strip() or "附件已准备好。"
+                if fresh_screenshots(shots,selected):
+                    row["files"]=selected
+                    return reply
+                return self.prepare_files(row,task_title,selected,reply)
             if category:
                 result+="\n没有找到所需类型的附件，未发送。"
             elif self.ledger.data["keep"]:

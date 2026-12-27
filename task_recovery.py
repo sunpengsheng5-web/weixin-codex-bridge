@@ -3,7 +3,7 @@ from pathlib import Path
 import threading
 import time
 
-from task_attachments import resend, choose
+from task_attachments import agrees_to_files, resend, choose, first_only, missing
 
 
 MAX_WAIT = 15 * 60
@@ -65,6 +65,7 @@ class HeldWork:
     def __init__(self, chat):
         self.chat = chat
         self.sent = {}
+        self.last_file_prompt = None
         self.failures = {}
         self.prompt_lock = threading.Lock()
 
@@ -87,8 +88,8 @@ class HeldWork:
         if reason == "export":
             if row.get("file_reply"):
                 names="\n".join("· "+Path(name).name for name,_ in row["offered_files"])
-                return ("发到这条微信私聊？\n"+names+
-                        "\n回「发送」仅本次，「允许」授权当前项目，或「取消」。")
+                return ("发给你吗？\n"+names+
+                        "\n回「好」或「发送」仅发这次。「允许」授权本项目。")
             target=row["export_target"]
             if row["outside"]:
                 return f"这是当前项目以外的文件。仅本次发到微信？\n{target}\n回复「发送」或「取消」。"
@@ -144,6 +145,8 @@ class HeldWork:
                         continue
                     if ok:
                         self.sent[row["id"]] = time.monotonic()
+                        if origin is None:
+                            self.last_file_prompt=row["id"] if row.get("file_reply") else None
                         self.failures.pop(row["id"],None)
                     else:
                         if force:
@@ -157,7 +160,12 @@ class HeldWork:
         """A reply consumes one delivered choice, never a later or unrelated menu."""
         c = self.chat
         retry=resend(cmd) if not isinstance(ctx,dict) else None
-        if not retry and cmd not in ("1", "2", "跟随", "留在原目录", "继续", "确认", "取消", "放弃", "待确认","允许","发送"):
+        yes=not isinstance(ctx,dict) and agrees_to_files(cmd)
+        with c.lock:
+            last_prompt=self.last_file_prompt
+            if not isinstance(ctx,dict):
+                self.last_file_prompt=None
+        if not yes and not retry and cmd not in ("1", "2", "跟随", "留在原目录", "继续", "确认", "取消", "放弃", "待确认","允许","发送"):
             return False
         origin = route(ctx)
         with c.lock:
@@ -168,7 +176,10 @@ class HeldWork:
             moved = row["hold"] == "moved"
             exporting = row["hold"] == "export"
             prepared=exporting and bool(row.get("file_reply"))
-            if retry and not prepared:
+            if prepared and yes and last_prompt!=row["id"]:
+                # A bare "好" after an unrelated message cannot grant file access.
+                yes=False
+            if (retry or (yes and cmd!="确认")) and not prepared:
                 return False
             if not exporting and cmd in ("允许","发送"):
                 return False
@@ -182,7 +193,8 @@ class HeldWork:
                 if any(menu and menu[1] is not None and (previous is None or menu[1]>previous)
                        for menu in (picker.menu,picker.sessions)):
                     return False
-            once=prepared and (cmd=="发送" or retry is not None)
+            # A delivery complaint is not approval for a pending offer.
+            once=prepared and (yes or cmd=="发送" or (retry is not None and not missing(cmd) and not first_only(cmd)))
             grant = "发送" if row.get("outside") else "允许"
             refresh = (cmd == "待确认" or (moved and not choice and not cancel)
                        or (exporting and cmd!=grant and not once and not cancel)

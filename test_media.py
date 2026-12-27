@@ -175,10 +175,24 @@ class TestMedia(unittest.TestCase):
             self.media.send("me","ctx",p,expected_digest="0"*64)
         self.api.assert_not_called()
         self.conn.getresponse.return_value=CDNReply()
-        for reply in ({"ret":1},{},{"ret":False},{"ret":0,"errcode":12}):
+        for reply in ({"ret":1},{},{"ret":False},{"ret":0,"errcode":12},
+                      {"message_id":0},{"message_id":False},{"message_id":" "},
+                      {"message_id":123,"ret":1},{"message_id":123,"errcode":-1},
+                      {"message_id":123,"errcode":False}):
             self.api.side_effect=[self.api_response({"upload_param":"example"}),self.api_response(reply)]
             with self.assertRaises(RuntimeError):
                 self.media.send("me","ctx",p)
+
+    def test_message_id_alone_is_a_receipt_for_images_and_files(self):
+        for name,data,ident,expected in [("test.png",self.image,321,"image"),
+                                          ("test.zip",b"archive","id-abc","file")]:
+            with self.subTest(expected=expected):
+                target=self.root/name
+                target.write_bytes(data)
+                self.conn.getresponse.return_value=CDNReply()
+                self.api.side_effect=[self.api_response({"upload_param":"example"}),
+                                      self.api_response({"message_id":ident})]
+                self.assertEqual(self.media.send("me","ctx",target),expected)
 
     def test_upload_without_confirmation_never_sends_message(self):
         p = self.root / "file.txt"

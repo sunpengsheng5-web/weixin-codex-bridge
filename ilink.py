@@ -97,7 +97,7 @@ class ILink:
         codes = (payload.get("ret", 0), payload.get("errcode", 0))
         if any(code in (-14, "-14") for code in codes):
             raise Expired("微信登录已失效，请重新扫码。")
-        if any(code not in (0, "0") for code in codes):
+        if any(type(code) not in (int,str) or code not in (0, "0") for code in codes):
             raise RuntimeError("微信服务未接受请求，请稍后重试。")
         return payload
 
@@ -208,8 +208,12 @@ class ILink:
         }
         result=self._call(account["base_url"], "sendmessage", token=account["token"], data={"msg": msg})
         if item["type"] in (2,4):
-            code=result.get("ret",result.get("errcode"))
-            if type(code) not in (int,str) or code not in (0,"0"):
+            # iLink also returns a message_id alone. _call already rejected
+            # any explicit error, including an error alongside an ID.
+            mid=result.get("message_id")
+            accepted=(type(mid) is int and mid>0) or (
+                isinstance(mid,str) and mid.strip() not in ("","0") and mid.isprintable())
+            if not accepted and "ret" not in result and "errcode" not in result:
                 raise RuntimeError("微信未确认附件发送。")
 
     def send(self, peer: str, context_token: str, text: str, *, client_id=None) -> None:

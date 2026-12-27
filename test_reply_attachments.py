@@ -124,7 +124,7 @@ class ReplyAttachments(RelayCase):
         self.run_reply()
         self.assertEqual(self.sent_files(),self.files[:2])
         self.assertNotIn("已发送",self.last)
-        self.assertIn("补发结果",self.last)
+        self.assertIn("暂停重发",self.last)
         self.t.receive("补发结果")
         self.c.tick()
         self.assertEqual(self.sent_files(),self.files[:2]+self.files[1:3])
@@ -192,7 +192,8 @@ class ReplyAttachments(RelayCase):
         self.t.media.send.side_effect=["image",None,"image","image"]
         self.run_reply()
         self.assertNotIn("已发送",self.last)
-        self.t.command("补发图片")
+        self.t.receive("补发图片")
+        self.c.tick()
         self.assertEqual(self.sent_files(),self.files[:2]+self.files[1:3])
         calls=self.t.media.send.call_args_list
         self.assertEqual(calls[1].kwargs["client_id"],calls[2].kwargs["client_id"])
@@ -233,3 +234,152 @@ class ReplyAttachments(RelayCase):
         self.assertIn("没有",self.last)
         self.assertEqual(self.sent_files(),self.files[:3])
         self.assertFalse(self.c.ledger.completed)
+
+    def test_colloquial_request_resumes_instead_of_queuing_a_new_model_run(self):
+        self.run_reply()
+        self.t.media.send.side_effect=["image",OSError(),"image","image"]
+        self.t.command("发送")
+        self.assertEqual(self.sent_files(),self.files[:2])
+        self.t.receive("抓紧我要的发过来")
+        self.assertEqual(self.c.pending.qsize(),0)
+        self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:2]+self.files[1:3])
+        self.assertEqual(self.c.calls,1)
+        self.assertFalse(self.c.journal.by_state("outbox"))
+        self.assertNotEqual(self.c.export_scope,self.c.selection)
+
+    def test_missing_retrieves_previous_links_and_does_not_confirm_a_hidden_offer(self):
+        self.run_reply("整理测试结果")
+        self.t.command("没收到")
+        self.assertEqual(self.c.calls,1)
+        self.assertIn("发送",self.last)
+        self.t.receive("还是没收到")
+        self.t.media.send.assert_not_called()
+        self.assertFalse(self.c.pending.qsize())
+        self.t.command("只发图片")
+        self.assertEqual(self.sent_files(),self.files[:3])
+
+    def test_new_instruction_with_missing_keyword_is_not_a_retry(self):
+        self.granted()
+        self.run_reply("汇总结果")
+        self.run_reply("没收到验证码，检查一下登录页",text="我检查了登录页。")
+        self.assertEqual(self.c.calls,2)
+        self.t.media.send.assert_not_called()
+
+    def test_report_of_partial_receipt_sends_only_the_two_remaining_images(self):
+        self.granted()
+        self.t.media.send.side_effect=[RuntimeError(),"image","image"]
+        self.run_reply()
+        self.t.receive("只收到第一张，剩下的呢？")
+        self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:3])
+        self.assertFalse(self.c.journal.by_state("outbox"))
+        self.assertEqual(self.c.calls,1)
+
+    def test_upload_retry_sends_the_rest_then_retries_the_missing_image_automatically(self):
+        from media import UploadInterrupted
+        self.granted()
+        self.t.media.send.side_effect=["image",UploadInterrupted(),"image","image"]
+        self.run_reply()
+        self.assertEqual(self.sent_files(),self.files[:3])
+        [pending]=self.c.journal.by_state("outbox")
+        self.assertEqual(len(pending["files"]),1)
+        self.assertGreater(pending["retry_at"],0)
+        pending["retry_at"]=0
+        self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:3]+self.files[1:2])
+        self.assertFalse(self.c.journal.by_state("outbox"))
+        self.assertEqual(self.c.calls,1)
+
+    def test_ambiguous_receipt_survives_reconnect_without_automatic_duplicate(self):
+        self.granted()
+        self.t.media.send.side_effect=[RuntimeError(),"image","image"]
+        self.run_reply()
+        self.c.connection(False)
+        self.c.connection(True)
+        self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:1])
+        self.t.receive("只收到第一张")
+        self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:3])
+
+    def test_missing_while_agent_busy_resumes_delivery_in_same_chat(self):
+        self.granted()
+        self.t.media.send.side_effect=["image",RuntimeError(),"image","image"]
+        self.run_reply()
+        with patch.object(self.c,"active",object()):
+            self.t.receive("还没收到")
+            self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:2]+self.files[1:3])
+        self.assertFalse(self.c.pending.qsize())
+        self.assertEqual(self.c.calls,1)
+
+    def test_explicit_screenshot_request_sends_only_this_turn_without_grant(self):
+        def answer(agent,request,images=None):
+            agent.thread_id=fixture.FRESH
+            folder=Path(request.split("本次截图目录：")[-1].splitlines()[0])
+            self.assertTrue(folder.is_relative_to(self.t.default))
+            self.assertEqual(list(folder.iterdir()),[])
+            import shutil
+            from PIL import Image
+            self.addCleanup(shutil.rmtree,folder,ignore_errors=True)
+            self.files[:3]=[folder/f"demo-{i}.png" for i in range(3)]
+            for p in self.files[:3]:
+                Image.new("RGB",(4,4)).save(p)
+            return "\n".join(f"![示例]({p})" for p in self.files[:3])+f"\n[下载]({self.files[-1]})"
+        with patch.object(fixture.FakeAgent,"answer",answer):
+            self.t.command(REQUEST)
+        self.assertEqual(self.sent_files(),self.files[:3])
+        self.assertNotEqual(self.c.export_scope,self.c.selection)
+        self.assertFalse(self.c.journal.by_state("held"))
+        self.t.command("发压缩包")
+        self.assertIn("发送",self.last)
+        self.assertEqual(self.sent_files(),self.files[:3])
+
+    def test_asking_how_to_send_does_not_authorize_a_transfer(self):
+        self.granted()
+        self.run_reply("怎么把测试截图发给我？")
+        self.t.media.send.assert_not_called()
+
+    def test_yes_on_a_visible_file_offer_grants_only_once(self):
+        self.run_reply()
+        self.t.command("好，发吧")
+        self.assertEqual(self.sent_files(),self.files[:3])
+        self.assertNotEqual(self.c.export_scope,self.c.selection)
+        self.assertEqual(self.c.calls,1)
+
+    def test_bare_yes_after_status_does_not_send_an_older_offer(self):
+        self.run_reply()
+        self.t.receive("状态")
+        self.t.receive("好")
+        self.t.media.send.assert_not_called()
+        self.assertIn("发送",self.last)
+        self.assertFalse(self.c.pending.qsize())
+
+    def test_rc3_ambiguous_outbox_not_replayed_on_upgrade(self):
+        self.granted()
+        self.t.media.send.side_effect=RuntimeError()
+        self.run_reply()
+        [row]=self.c.journal.by_state("outbox")
+        row.pop("unconfirmed",None)
+        self.c.store()
+        self.t.restart()
+        self.c.tick()
+        self.assertEqual(self.sent_files(),self.files[:1])
+        self.assertTrue(self.c.journal.by_state("outbox"))
+
+    def test_upload_retries_are_bounded_and_preserve_client_id(self):
+        from media import UploadInterrupted
+        self.granted()
+        self.t.media.send.side_effect=UploadInterrupted()
+        self.run_reply(text=f"![demo]({self.files[0]})")
+        [row]=self.c.journal.by_state("outbox")
+        for _ in range(3):
+            row["retry_at"]=0
+            self.c.tick()
+        self.c.tick()
+        self.assertEqual(self.t.media.send.call_count,4)
+        self.assertEqual(len({c.kwargs["client_id"] for c in self.t.media.send.call_args_list}),1)
+        self.assertNotIn("retry_at",row)
+        self.assertIn("上传失败",self.last)
+        self.assertEqual(self.c.calls,1)

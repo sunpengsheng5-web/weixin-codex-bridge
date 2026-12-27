@@ -16,11 +16,15 @@ from urllib.parse import quote, urlsplit
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad, unpad
 
-from ilink import ILink
+from ilink import Expired, ILink
 
 LIMIT = 25 * 1024 * 1024
 _CDN = "https://novac2c.cdn.weixin.qq.com/c2c"
 _SIZE_ERROR = "单个文件不能超过 25 MB。"
+
+
+class UploadInterrupted(RuntimeError):
+    """The upload failed before sendmessage. No message could have been delivered."""
 
 
 def _url(full, param, filekey=None):
@@ -221,10 +225,15 @@ class Media:
         request = {"filekey": filekey, "media_type": 1 if image else 3, "to_user_id": peer, "rawsize": len(raw),
                    "rawfilemd5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
                    "filesize": len(ciphertext), "no_need_thumb": True, "aeskey": key.hex()}
-        upload = self.client._call(account["base_url"], "getuploadurl",
-                                   token=account["token"], data=request)
-        url = _url(upload.get("upload_full_url"), upload.get("upload_param"), filekey)
-        param = _transfer(url, ciphertext)
+        try:
+            upload = self.client._call(account["base_url"], "getuploadurl",
+                                       token=account["token"], data=request)
+            url = _url(upload.get("upload_full_url"), upload.get("upload_param"), filekey)
+            param = _transfer(url, ciphertext)
+        except Expired:
+            raise
+        except (RuntimeError,OSError) as exc:
+            raise UploadInterrupted("微信附件上传中断。") from exc
         ref = {"encrypt_query_param": param, "encrypt_type": 1,
                "aes_key": base64.b64encode(key.hex().encode("ascii")).decode("ascii")}
         if image:

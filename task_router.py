@@ -95,7 +95,7 @@ class Router:
     @staticmethod
     def transient_command(cmd):
         """Old choices and immediate controls must never be submitted to a model."""
-        return (not cmd or cmd.isdecimal() or progress_query(cmd) or last_query(cmd)
+        return (not cmd or cmd.isdecimal() or progress_query(cmd) or last_query(cmd) or bool(resend(cmd))
                 or cmd in ("继续","确认","取消","放弃","待确认","跟随","留在原目录","允许","发送","下一页","上一页",
                            "停止","取消任务","停止任务","/stop","清空队列","/clearqueue",
                            "用量","今日用量","今天用了多少次","/usage","/status","补发结果",
@@ -120,9 +120,13 @@ class Router:
         if not items and self.holds.handle(text.strip(),ctx,key):
             return
         cmd=text.strip()
-        if not items and isinstance(ctx,dict) and resend(cmd):
-            self.control(key,ctx,CHANNEL_ONLY)
-            return
+        retry_kind=resend(cmd) if not items else None
+        if retry_kind:
+            if isinstance(ctx,dict):
+                self.control(key,ctx,CHANNEL_ONLY)
+                return
+            if self.request_redelivery(cmd,retry_kind):
+                return
         retry=re.fullmatch(r"补做\s*[#＃]?([0-9]{0,12})",cmd)
         if not items and (retry or cmd=="定时记录"):
             if route is not None:
@@ -210,6 +214,10 @@ class Router:
                                          for row in self.journal.by_state("outbox"))
                     if waiting_delivery:
                         self.retry_routes.add(route)
+                        if route is None:
+                            for row in self.journal.by_state("outbox"):
+                                if row.get("files") and not isinstance(row["ctx"],dict):
+                                    self.retry_files.setdefault(row["key"],False)
                 if not waiting_delivery:
                     self.control(key,ctx,"没有待回传的结果。")
                 else:
