@@ -45,8 +45,8 @@ class Release:
 RELEASES = {
     "stable": Release("v0.3.0", "INSTALL.md", 40643792,
                       "e2c921a086390792fc160ccc2410ec47d7d6e309322b3cc49df0357723b8b8dc"),
-    "preview": Release("v0.4.0-rc.2", "docs/preview.md", 40787849,
-                       "54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c"),
+    "preview": Release("v0.4.0-rc.3", "docs/preview.md", 40800447,
+                       "c98c403452c4180ec61c45befa8ed71399987b1f1db55fea45cf7a59bf183ed8"),
 }
 
 

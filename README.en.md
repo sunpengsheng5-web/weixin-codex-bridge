@@ -16,7 +16,7 @@ Run Weiqiao on a Windows x64 PC that stays awake and online. You need a WeChat a
 
 | Build | When to use it | Windows x64 |
 | --- | --- | --- |
-| [v0.4.0-rc.2 preview](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.2) | Select a session and send a task in one reply, check connection diagnostics or pair DingTalk and Feishu by QR. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/SHA256SUMS.txt) |
+| [v0.4.0-rc.3 preview](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.3) | Receive screenshots and ZIP files in WeChat, select a session with a task or pair DingTalk and Feishu by QR. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/SHA256SUMS.txt) |
 | [v0.3.0 stable](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) | Use the original interface and manual bot setup. Some preview controls are unavailable. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt) |
 
 > [!WARNING]
@@ -29,7 +29,7 @@ Paste **one** prompt into an agent that can operate on your Windows desktop. A w
 **Preview**
 
 ```text
-Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.2 on this Windows PC.
+Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.3 on this Windows PC.
 ```
 
 **Stable**

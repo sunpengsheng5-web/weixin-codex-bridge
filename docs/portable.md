@@ -1,6 +1,6 @@
 # 微桥 v0.3.0 Windows x64 便携版
 
-此页适用于稳定下载。候选版的安装、账号权限和文件交付请参阅 [v0.4.0-rc.2](preview.md)。
+此页适用于稳定下载。候选版的安装、账号权限和文件交付请参阅 [v0.4.0-rc.3](preview.md)。
 
 已在本机使用 Codex 或 Claude Code 的用户，可以直接[复制一句安装指令](https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md)，自动下载、校验、安装并启动微桥。只需本人完成微信绑定和授权。下文也提供手动安装方法。
 
