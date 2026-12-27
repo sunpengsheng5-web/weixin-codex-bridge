@@ -119,7 +119,7 @@ class ResidentTests(unittest.TestCase):
         errors=[]
         root.report_callback_exception=lambda typ,error,tb:errors.append(typ.__name__)
         calls=[]
-        def slow(query,page):
+        def slow(query,page,**options):
             calls.append((query,threading.current_thread()))
             if not query:
                 started.set()
@@ -143,6 +143,32 @@ class ResidentTests(unittest.TestCase):
         self.assertEqual([q for q,_ in calls],["","项目名"])
         self.assertNotIn(threading.current_thread(),[th for _,th in calls])
         self.assertEqual(ui.rows[0][1][0],"项目名")
+        self.assertFalse(ui.previous_page.enabled)
+        self.assertFalse(ui.next_page.enabled)
+        ui.table.selection_set(fixtures.THREAD)
+        ui.refresh()
+        pump(lambda:ui.session_search.applied==("项目名",1))
+        self.assertEqual(ui.table.selection(),(fixtures.THREAD,))
+        with patch.object(ui,"notice") as notice:
+            t.row.update(cwd=str(t.default))
+            ui.row_action()
+            self.assertIn("目录已改变",notice.call_args.args[0])
+            self.assertIsNone(t.tasks.thread_id)
+        from uuid import UUID
+        t.catalog.list.side_effect=None
+        t.catalog.list.return_value=[dict(t.row,id=str(UUID(int=i+1))) for i in range(9)]
+        ui.search.set("分页")
+        pump(lambda:ui.session_search.applied==("分页",1))
+        self.assertEqual(len(ui.rows),8)
+        self.assertTrue(ui.next_page.enabled)
+        t.catalog.list.return_value=t.catalog.list.return_value[:8]
+        ui.next_page.invoke()
+        pump(lambda:ui.session_search.applied==("分页",2))
+        self.assertTrue(ui.previous_page.enabled)
+        self.assertFalse(ui.next_page.enabled)
+        self.assertIn("2",ui.tab_title.cget("text"))
+        ui.next_page.invoke()
+        self.assertEqual(ui.page,2)
         ui.search.set("旧账号")
         window.chat=None
         ui.sync(True)
@@ -150,6 +176,35 @@ class ResidentTests(unittest.TestCase):
         self.assertIsNone(ui.session_search.timer)
         ui.show_tab(1)
         self.assertFalse(errors)
+
+    @unittest.skipUnless(os.environ.get("WXCODEX_TRAY_INTEGRATION")=="1","requires Windows")
+    def test_diagnostic_copy_contains_no_project_title_token_or_chat(self):
+        import desktop
+        import test_tasks as fixtures
+        t=fixtures.TaskRelayTests()
+        self.addCleanup(t.doCleanups)
+        t.setUp()
+        t.receive("private phrase")
+        root=tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        window=Mock(root=root,chat=t.tasks,bound=True,count=0,hub=None,last_poll=time.time(),u=round)
+        ui=desktop.Workbench(window)
+        with patch.object(ui,"copy") as copy:
+            ui.diagnostics()
+            top=root.grab_current()
+            def controls(widget):
+                for child in widget.winfo_children():
+                    yield child
+                    yield from controls(child)
+            self.assertTrue(top.bind("<Control-c>"))
+            next(b for b in controls(top) if isinstance(b,desktop.Button) and b.text=="复制诊断").invoke()
+            result=copy.call_args.args[0]
+            self.assertIn("微信在线",result)
+            self.assertIn("排队 1",result)
+            for secret in [str(t.base),"private phrase","mock-token","ctx-1",fixtures.THREAD]:
+                self.assertNotIn(secret,result)
+            top.destroy()
 
     def test_restart_budget_and_normal_exit(self):
         normal=Mock(return_value=0)

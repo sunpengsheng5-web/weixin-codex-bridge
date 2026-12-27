@@ -1,4 +1,4 @@
-<article class="package" id="$key">
+<article class="package" id="$key" data-bytes="$bytes" data-version="$version">
   <h2>$label <span>$version</span></h2>
   <p>$feature</p>
   <div class="buttons">
@@ -6,10 +6,13 @@
     <button class="button copy" type="button" data-copy="$prompt" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>[[复制安装指令|Copy install prompt]]</button>
   </div>
   <div class="checks">
+    <button type="button" class="verify" hidden>[[选择 ZIP 校验|Verify a ZIP]]</button>
+    <input type="file" accept=".zip" hidden>
     <a href="$repo/releases/tag/$version">[[发布说明|Release notes]] ↗</a>
     <a href="$docs">[[安装说明|Install guide (中文)]] ↗</a>
     <a href="$sums">[[校验清单|Checksums]] ↗</a>
   </div>
+  <output class="verification" aria-live="polite"></output>
   <details>
     <summary>[[查看安装指令和 SHA-256|View install prompt and SHA-256]]</summary>
     <p>[[交给能在这台电脑上操作的智能体，扫码和授权由本人完成。|Use an agent that can run commands on this PC. Handle sign-in and authorization yourself.]]</p>

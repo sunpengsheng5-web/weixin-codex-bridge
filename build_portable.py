@@ -88,7 +88,28 @@ def freeze(info):
                     "frozen_entry.py"], cwd=ROOT, check=True)
 
 
-def licenses():
+def portable_guide(info):
+    # The release page carries the final ZIP hash. Embedding it in the ZIP
+    # itself would invalidate that hash, or ship a previous release's values.
+    repo=info["repository"]
+    section="## 手机操作"
+    _,found,usage=(ROOT / "docs/preview.md").read_text("utf-8").partition(section)
+    if not found:
+        raise ValueError("Missing mobile instructions")
+    return f"""# 微桥 {TAG} · Windows x64 便携包
+
+源码提交 [{info["commit"]}]({repo}/commit/{info["commit"]}) · [本版本文件和 SHA256SUMS.txt]({repo}/releases/tag/{TAG})
+
+1. 在发布页核对 ZIP 摘要。本程序尚未做 Windows 发布者签名。
+2. 如有旧版，请等任务和回传完成，从托盘退出。将整个 ZIP 解压到空目录，保留 _internal 文件夹。
+3. 双击 Weiqiao.exe。在「帮助 → 关于」核对版本和提交。关闭窗口后仍在托盘运行。
+4. 首次连接由本人扫码、确认权限。用绑定账号发「状态」核对目录。此操作不调用模型。
+5. 要执行任务，需要在本机另行安装并登录相应的智能体。如收不到回复，请看「帮助 → 连接诊断」。
+
+{section}{usage}"""
+
+
+def licenses(info):
     target = APP / "licenses"
     target.mkdir()
     for name in ("LICENSE", "LICENSE-Tencent.txt"):
@@ -108,7 +129,7 @@ def licenses():
             out = target / line.replace("==", "-") / Path(*f.parts[1:])
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f.locate(), out)
-    shutil.copyfile(ROOT / "docs/preview.md", APP / "README.md")
+    (APP / "README.md").write_text(portable_guide(info),encoding="utf-8",newline="\n")
     shutil.copyfile(ROOT / "requirements-portable.txt", target / "requirements-portable.txt")
 
 
@@ -141,7 +162,7 @@ def pin_installer(template,manifest):
 
 
 def package(info):
-    licenses()
+    licenses(info)
     DIST.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD, prefix="便携 测试 ") as work:
         folder = Path(work)

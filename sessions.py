@@ -181,9 +181,10 @@ class Catalog:
         except _READ_ERRORS:
             return []
 
-    def list(self, query="", page=1):
+    def list(self, query="", page=1, *, lookahead=False):
         needle = str(query).strip().casefold()
         start = (max(1, int(page))-1) * self.PAGE_SIZE
+        limit = self.PAGE_SIZE + int(lookahead)
         records=[]
         for meta,fields in self._search_records():
             if needle and not any(needle in field for field in fields):
@@ -192,7 +193,7 @@ class Catalog:
                 start-=1
                 continue
             records.append(meta.copy())
-            if len(records)==self.PAGE_SIZE:
+            if len(records)==limit:
                 break
         return records
 

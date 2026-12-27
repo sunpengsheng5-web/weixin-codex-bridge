@@ -12,6 +12,8 @@
 
 ## 下载与安装
 
+当前源码为 v0.4.0-rc.2。下方下载表对应上次发布的版本，最新文件以[发布页](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases)为准。
+
 Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自建服务器。电脑需要保持唤醒和联网，先准备已登录的 Codex 或[其他智能体](docs/agents.md)。手机微信需要能使用 ClawBot。
 
 | 版本 | 适用场景 | 下载和说明 |

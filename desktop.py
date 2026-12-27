@@ -11,7 +11,7 @@ from uuid import UUID
 
 from PIL import Image, ImageTk
 from channel_hub import LABELS, FIELDS, STATES
-from health import fresh
+from health import fresh, diagnostics as diagnostic_rows
 from app_version import VERSION, REVISION
 from desktop_search import SessionSearch
 
@@ -121,6 +121,7 @@ class Workbench:
         self.rows=[]
         self.last_rows=None
         self.session_search=SessionSearch(self.root)
+        self.session_roots={}
         self.view_owner=None
         self.bound=None
         self.model=""
@@ -243,6 +244,9 @@ class Workbench:
         for action in ("<Button-1>","<Return>","<space>"):
             self.autostart.bind(action,lambda _:self.w.switch_startup())
         self.connection_time=self.label(self.status_bar,"",theme.MUTED,11)
+        self.connection_time.configure(cursor="hand2",takefocus=True)
+        for action in ("<Button-1>","<Return>","<space>"):
+            self.connection_time.bind(action,lambda _:self.diagnostics())
         self.connection_time.pack(side="right",padx=u(20))
         self.thread=self.label(self.status_bar,"",theme.MUTED,11)
         self.thread.pack(side="right")
@@ -450,6 +454,7 @@ class Workbench:
 
     def show_tab(self,index):
         self.session_search.cancel()
+        self.session_roots={}
         self.tab=index
         self.page=1
         self.last_rows=None
@@ -480,8 +485,13 @@ class Workbench:
             [("刷新",self.refresh),("取消定时",self.row_action),("新建定时",self.schedule)],
             [("查看",self.row_action),("清除记录",self.clear_history)]
         ]
+        tools=[]
         for title,fn in buttons[index]:
-            Button(self,self.options,title,fn,flat=True,h=29).pack(side="left")
+            button=Button(self,self.options,title,fn,flat=True,h=29)
+            button.pack(side="left")
+            tools.append(button)
+        if index==2:
+            self.previous_page,self.next_page=tools[:2]
         if index==0:
             self.log.pack(expand=True,fill="both")
             self.scroll.configure(command=self.log.yview)
@@ -525,7 +535,7 @@ class Workbench:
             self.fill_table(debounce=self.tab==2 and bool(self.search.get()) and bool(_))
 
     def move_page(self,amount):
-        if amount<0 or len(self.rows)>=8:
+        if self.tab==2 and (self.previous_page if amount<0 else self.next_page).enabled:
             self.page=max(1,self.page+amount)
             self.fill_table()
 
@@ -537,6 +547,11 @@ class Workbench:
             chat=None
         data=[]
         empty=("","暂无任务","暂无会话","暂无定时任务","暂无任务记录")[self.tab]
+        if self.tab==2:
+            self.previous_page.enable(False)
+            self.next_page.enable(False)
+            self.session_roots={}
+            self.tab_title.configure(text=f"会话 · {self.page}")
         try:
             if self.tab==1:
                 data=[(str(i),row) for i,row in enumerate(self.snapshot.get("queue",()))]
@@ -546,13 +561,20 @@ class Workbench:
                     empty="本地会话列表仅支持 Codex"
                 else:
                     query,page=self.search.get(),self.page
-                    def deliver(rows):
+                    selected=self.table.selection() if self.session_search.applied==(query,page) else ()
+                    def deliver(result):
                         if (self.tab!=2 or self.w.chat is not chat or chat.stopped()
                                 or self.snapshot.get("provider","codex")!="codex"
                                 or self.search.get()!=query or self.page!=page):
                             return False
-                        self.render_rows(rows or [],"读取失败" if rows is None else
+                        rows,self.session_roots,more=result if result is not None else ([],{},False)
+                        self.previous_page.enable(page>1)
+                        self.next_page.enable(more)
+                        self.render_rows(rows,"读取失败" if result is None else
                                          "没有匹配的会话" if query else "暂无会话")
+                        if selected and self.table.exists(selected[0]):
+                            self.table.selection_set(selected[0])
+                            self.table.see(selected[0])
                         return True
                     self.render_rows([],"正在读取会话…")
                     self.session_search.request(chat.catalog,query,page,deliver,debounce=debounce)
@@ -600,7 +622,9 @@ class Workbench:
         if not sel or not self.w.chat:
             return
         if self.tab==2:
-            self.perform(lambda c:c.desktop_session(sel[0]))
+            expected=self.session_roots.get(sel[0])
+            if expected:
+                self.perform(lambda c:c.desktop_session(sel[0],expected))
         elif self.tab==3 and sel[0].isdecimal() and self.confirm("取消定时任务 #"+sel[0]+"？"):
             self.perform(lambda c:c.desktop_schedule("取消定时 "+sel[0]))
             self.fill_table()
@@ -744,7 +768,7 @@ class Workbench:
             "托盘已启用" if self.w.tray.registered else "托盘不可用"))
         self.thread.config(text=("会话  "+snapshot["thread"][:8]) if snapshot.get("thread") else "新会话")
         received=time.strftime("%H:%M:%S" if fresh(stamp) else "%m-%d %H:%M",time.localtime(stamp)) if stamp else "—"
-        self.connection_time.config(text="收件响应  "+received)
+        self.connection_time.config(text="服务器响应  "+received)
         if self.tab in (1,4):
             self.fill_table()
         if self.tab==3 and time.monotonic()-self.last_sync>10:
@@ -815,7 +839,7 @@ class Workbench:
                  None,("新建定时任务…",self.schedule),("定时任务",lambda:self.show_tab(3))],
             "V":[(n,lambda j=i:self.show_tab(j)) for i,n in enumerate(TAB_NAMES)]+[
                  None,("搜索",self.focus_search,"Ctrl+F"),("刷新",self.refresh,"F5")],
-            "H":[("使用说明",self.help,"F1"),("关于微桥",self.about)]
+            "H":[("使用说明",self.help,"F1"),("连接诊断…",self.diagnostics),("关于微桥",self.about)]
         }
         self.popup(self.menu_btns[key],items[key])
 
@@ -903,6 +927,57 @@ class Workbench:
         from resident import APP
         build=REVISION[:12] or "源码运行"
         self.notice(f"微桥   {VERSION}\nWeixin Codex Bridge · {build}\nMIT License\n\n{APP}")
+
+    def diagnostics(self):
+        win,box=self.dialog("连接诊断")
+        u=self.u
+        fields=tk.Frame(box,bg=theme.PANEL)
+        fields.pack(fill="x")
+        values=[]
+        for index,(label,_) in enumerate(diagnostic_rows({})):
+            self.label(fields,label,theme.MUTED,13).grid(row=index,column=0,sticky="w",pady=u(6),padx=(0,u(32)))
+            value=self.label(fields,"",theme.TEXT,13,index==1)
+            value.grid(row=index,column=1,sticky="w")
+            values.append(value)
+        self.rule(box)
+        footer=tk.Frame(box,bg=theme.PANEL)
+        footer.pack(fill="x",pady=(u(14),0))
+
+        def refresh():
+            chat=self.w.chat
+            info=dict(provider=chat.provider,**chat.task_counts()) if chat and not chat.stopped() else {}
+            info.update(connected=bool(chat and not chat.stopped() and chat.online.is_set()),
+                        last_poll=self.w.last_poll,last_message=getattr(chat,"last_message",0),
+                        last_delivery=getattr(chat,"last_delivery",0))
+            rows=diagnostic_rows(info)
+            for field,(_,text) in zip(values,rows):
+                field.configure(text=text)
+            return rows
+
+        def copy(*_):
+            self.copy("\n".join(f"{name}  {value}" for name,value in refresh()))
+            save.text="已复制"
+            save.draw()
+            return "break"
+
+        timer=None
+
+        def tick():
+            nonlocal timer
+            refresh()
+            timer=win.after(1000,tick)
+
+        def dispose(event):
+            if event.widget is win and timer:
+                win.after_cancel(timer)
+
+        save=Button(self,footer,"复制诊断",copy,primary=True)
+        save.pack(side="right")
+        Button(self,footer,"关闭",win.destroy).pack(side="right",padx=u(8))
+        win.bind("<Control-c>",copy)
+        win.bind("<Destroy>",dispose,add=True)
+        tick()
+        self.present(win,save)
 
     def confirm_clear(self,chat,*,disable=False):
         preview=chat.desktop_clear_preview()

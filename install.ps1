@@ -101,18 +101,44 @@ function Assert-WeiqiaoFiles([string]$Path, [string]$ExpectedTree = $treeHash) {
 function Test-WeiqiaoPackage([string]$Folder, [string]$Report) {
     $exe = Join-Path $Folder 'Weiqiao.exe'
     $test = Start-Process -FilePath $exe -ArgumentList '--self-test',('"{0}"' -f $Report) -WorkingDirectory $Folder -WindowStyle Hidden -PassThru
-    if (!$test.WaitForExit(120000)) {
-        $test.Kill()
-        [void]$test.WaitForExit(5000)
-        throw '微桥离线自检超时。'
-    }
-    if ($test.ExitCode -ne 0 -or !(Test-Path -LiteralPath $Report -PathType Leaf)) { throw '微桥离线自检失败。' }
+    try {
+        if (!$test.WaitForExit(120000)) {
+            $test.Kill()
+            [void]$test.WaitForExit(5000)
+            throw '微桥离线自检超时。'
+        }
+        if ($test.ExitCode -ne 0 -or !(Test-Path -LiteralPath $Report -PathType Leaf)) { throw '微桥离线自检失败。' }
+    } finally { $test.Dispose() }
     $result = Get-Content -LiteralPath $Report -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($result.ok -ne $true -or $result.channels -notcontains 'weixin') { throw '微桥自检报告异常。' }
     if ($version -ne 'v0.3.0' -and ("v$($result.version)" -ne $version -or $result.commit -ne $revision)) {
         throw '自检版本或构建提交与安装清单不一致。'
     }
     Write-Output 'SELF_TEST_OK 微桥离线自检通过。'
+}
+
+function Move-WeiqiaoPackage([string]$Stage, [string]$Destination, [string]$Archive) {
+    # A scanner may still have a handle to the just-tested executable.
+    # Only a verified identical tree may take its place. Never merge into an existing install.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.Directory]::Move($Stage,$Destination)
+            return
+        } catch {
+            $reason = $_.Exception.GetBaseException()
+            if (($reason.HResult -band 0xffff) -notin 5,32 -or
+                (Test-Path -LiteralPath $Destination)) { throw }
+            if ($attempt -ge 3) { break }
+            Start-Sleep -Milliseconds (100 -shl $attempt)
+            Assert-WeiqiaoFolder $Stage
+        }
+    }
+    if ((Get-WeiqiaoHash $Archive) -ne $zipHash) { throw '安装包 SHA-256 已改变，安装已停止。' }
+    $retry = Join-Path ([IO.Path]::GetDirectoryName($Archive)) ('retry-' + [guid]::NewGuid().ToString('N'))
+    [IO.Compression.ZipFile]::ExtractToDirectory($Archive,$retry)
+    $clean = Join-Path $retry 'Weiqiao'
+    Assert-WeiqiaoFiles $clean
+    [IO.Directory]::Move($clean,$Destination)
 }
 
 function Install-WeiqiaoShortcut([string]$Exe, [string]$Programs) {
@@ -122,17 +148,25 @@ function Install-WeiqiaoShortcut([string]$Exe, [string]$Programs) {
     if (Test-Path -LiteralPath $path) {
         # WScript.Shell expands 8.3 names in TargetPath. Normalize the expected
         # local path too, without resolving any unrelated shortcut destination.
-        $legacy = Join-Path $base 'v0.3.0\Weiqiao.exe'
         $existing = Get-Item -LiteralPath $path -Force
         if ($existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             Write-Output '开始菜单的同名项目已保留。'
             return
         }
         $previous = $shell.CreateShortcut($path)
-        # Retarget only our previous verified executable. Never edit unrelated shortcuts.
-        if ($legacy -eq $Exe -or $previous.TargetPath -ne $legacy -or $previous.Arguments -or
+        $legacy = $previous.TargetPath
+        if ($legacy -eq $Exe) { return }
+        # Accept only known releases in our own version directories and preserve custom shortcuts.
+        $known = @{}
+        if ($version -ne 'v0.3.0') {
+            $known[(Join-Path $base 'v0.3.0\Weiqiao.exe')] = '9989c12fa739878d6859454856d9caf8fd53be1ff0a174673d3234fc47e939e2'
+            $known[(Join-Path $base 'v0.4.0-rc.1\Weiqiao.exe')] = '254d91a7142eae26398974e6de5e0fb6c197e4b89b3377ffe284957d0e28c326'
+        }
+        if (!$legacy -or !$known.ContainsKey($legacy) -or $previous.Arguments -or
+            $previous.WorkingDirectory -ne [IO.Path]::GetDirectoryName($legacy) -or
             !(Test-Path -LiteralPath $legacy -PathType Leaf) -or
-            (Get-WeiqiaoHash $legacy) -ne '9989c12fa739878d6859454856d9caf8fd53be1ff0a174673d3234fc47e939e2') {
+            ((Get-Item -LiteralPath $legacy -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-WeiqiaoHash $legacy) -ne $known[$legacy]) {
             Write-Output '开始菜单已有同名快捷方式，已保留。'
             return
         }
@@ -263,19 +297,7 @@ try {
         $staged = Join-Path $work 'Weiqiao'
         Assert-WeiqiaoFiles $staged
         Test-WeiqiaoPackage $staged $report
-        # Windows can hold the staged directory briefly after self-test exits.
-        for ($attempt = 0; ; $attempt++) {
-            try {
-                [IO.Directory]::Move($staged,$target)
-                break
-            } catch {
-                $reason = $_.Exception.GetBaseException()
-                if ($attempt -ge 5 -or ($reason.HResult -band 0xffff) -notin 5,32 -or
-                    (Test-Path -LiteralPath $target)) { throw }
-                Start-Sleep -Milliseconds (100 -shl $attempt)
-                Assert-WeiqiaoFolder $staged
-            }
-        }
+        Move-WeiqiaoPackage $staged $target $zip
         Write-Output "INSTALLED 已安装 $exe"
     }
 } finally {

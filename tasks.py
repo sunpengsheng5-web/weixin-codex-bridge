@@ -13,12 +13,13 @@ import threading
 import time
 
 from bridge import HOME, atomic, dpapi, valid
+from health import TASK_STATES
 from ilink import ILink, Expired
 from media import Media
 from task_delivery import Delivery
 from task_files import ExportApproval, Notice, authorize_export, fingerprint, local_path, safe_attachment, tidy
 from sessions import Catalog
-from project_picker import ProjectPicker, intent
+from project_picker import ProjectPicker, intent, session_reply
 from codex_agent import Agent, ToolActivity, _PROGRESS
 from codex_session import (DirectoryChanged, NotStarted, ProviderFailure, SessionBusy, StartupInterrupted,
                            TurnDisconnected, TurnFailed, WorkspaceMismatch)
@@ -27,7 +28,7 @@ from task_store import Journal, trigger
 from task_recovery import HeldWork, barrier, pause, restore, route as route_of
 from task_ledger import Ledger, NAMES, scope, usage_fields
 
-from task_router import (Router, PROVIDERS, SESSION_COMMANDS, SESSION_SWITCH, SWITCH, BLOCKED,
+from task_router import (Router, PROVIDERS, SESSION_COMMANDS, SESSION_LIST, SESSION_SWITCH, SWITCH, BLOCKED,
                          CHANNEL_ONLY, is_switch, progress_query)
 
 BUSY_SESSION = "Codex 正占用该会话。请在电脑端切到其他对话，等会话释放后再试。"
@@ -77,6 +78,7 @@ class Tasks(Router, Delivery):
         self.wait_route=None
         self.started=0
         self.calls=0
+        self.last_message=0
         self.last_delivery=0
         self.progress="等待任务"
         self.cancelled=False
@@ -181,6 +183,11 @@ class Tasks(Router, Delivery):
                 self.profiles[provider]=target
                 self._restore_profile(old_provider,self.profiles.pop(old_provider))
                 raise
+            # Project choices are provider-local. A native session choice
+            # must be refreshed when returning from another agent.
+            self.projects.sessions=None
+            for picker in self.channel_projects.values():
+                picker.sessions=None
         self.emit("workspace")
         self.activity("系统",f"当前智能体为 {PROVIDERS[provider]}")
         return f"当前智能体为 {PROVIDERS[provider]}。"
@@ -348,6 +355,9 @@ class Tasks(Router, Delivery):
                     return status+(f"\n另有 {waiting} 项排队。" if waiting else "")
                 if waiting:
                     return f"有 {waiting} 项排队，尚未开始。"
+                held=self.holds.rows(route_of(ctx))
+                if held:
+                    return f"{len(held)} 条任务待确认，发「待确认」查看。"
                 return BLOCKED if unavailable else self._recent_report(ctx)
             interrupted=self.journal.by_state("interrupted")
             pending=[r for r in self.journal.by_state("outbox")
@@ -371,6 +381,18 @@ class Tasks(Router, Delivery):
             self.emit("activity",(category,message))
         except TypeError:
             pass  # Older consumers only accept a single event name.
+
+    def task_counts(self):
+        """Bounded status for the tray and diagnostics. Never render journal text here."""
+        with self.lock:
+            counts=dict.fromkeys(TASK_STATES,0)
+            for row in self.journal.rows.values():
+                state=row["state"]
+                if state in counts:
+                    counts[state]+=1
+            if self.active is not None or self.session_wait is not None:
+                counts["running"]=max(counts["running"],1)
+            return counts
 
     def desktop_snapshot(self):
         with self.lock:
@@ -433,6 +455,9 @@ class Tasks(Router, Delivery):
             profile.update(last="",channel_results={})
         for row in self.journal.by_state("interrupted"):
             self.journal.finish(row,"cancelled")
+        for row in self.journal.by_state("outbox"):
+            if row.get("recalled"):
+                self.journal.finish(row,"cancelled")
 
     def desktop_clear_records(self,preview=None):
         with self.lock:
@@ -807,6 +832,9 @@ class Tasks(Router, Delivery):
                 for waiting,path,tid in staged:
                     waiting.update(root=path,thread=tid)
                 raise
+            self.projects.sessions=None
+            for picker in self.channel_projects.values():
+                picker.sessions=None
         self.emit("workspace")
         self.activity("项目","已选择已有会话" if thread else "已准备新会话")
 
@@ -821,15 +849,18 @@ class Tasks(Router, Delivery):
             self.change(root,secrets.token_hex(6))
 
     def session(self,selector,ctx=None,receipt=None):
+        expected=None
         if not selector:
             tid=self.thread_id
         elif selector.isdecimal():
-            tid=self.picker(ctx).session_id(selector,receipt)
+            tid,expected=self.picker(ctx).session_target(selector,receipt)
         else:
             tid=selector
         row=self.catalog.get(tid) if tid else None
         if not row:
             raise Notice("请先发「会话」或「搜索 关键词」，再用列表中的编号，或指定完整会话 ID。")
+        if expected is not None and (row["id"]!=tid or Path(row["cwd"])!=Path(expected)):
+            raise Notice("会话目录已改变，任务未执行。请重新选择。")
         return row
 
     def wait_session(self,thread_id,root,ctx,*,raced=False):
@@ -903,6 +934,38 @@ class Tasks(Router, Delivery):
         self.change(root,selection,meta["id"])
         return root
 
+    def list_sessions(self,cmd,ctx,receipt):
+        picker=self.picker(ctx)
+        paging=cmd in ("上一页","下一页")
+        if paging:
+            menu=picker.session_menu(receipt)
+            if menu is None:
+                raise Notice("列表已失效，发「会话」或「项目」重新查看。")
+            query=menu.query
+            page=menu.page+(1 if cmd=="下一页" else -1)
+            if page<1:
+                raise Notice("已经是第一页。仍可直接回编号。")
+        else:
+            op,_,arg=cmd.partition(" ")
+            arg=arg.strip()
+            numbered=op not in ("搜索","/search") and arg.isdecimal()
+            page=(int(arg) if len(arg)<=5 else 0) if numbered else 1
+            query="" if numbered else arg
+        if not 1<=page<=10000:
+            raise Notice("请输入有效页码。")
+        rows=self.catalog.list(query=query,page=page)
+        if paging and not rows:
+            raise Notice("已经是最后一页。仍可直接回编号。")
+        picker.remember_sessions(rows,receipt,query,page)
+        if not rows:
+            raise Notice("没有匹配的本机会话。")
+        lines=[f"本机会话 · 第 {page} 页"]
+        for i,row in enumerate(rows,1):
+            title=" ".join(row["title"].split())[:55] or "未命名"
+            archived=" [归档]" if row.get("archived") else ""
+            lines.append(f"{i}. {title}{archived}\n    {Path(row['cwd']).name} · {row['updated']}")
+        raise Notice("\n".join(lines)+"\n5 分钟内回编号接续 · 历史 1 · 上一页 / 下一页")
+
     def native(self,cmd,ctx,selection,receipt,task):
         op,_,arg=cmd.partition(" ")
         arg=arg.strip()
@@ -914,20 +977,8 @@ class Tasks(Router, Delivery):
         if cmd in ("/new","新对话","新会话","清空上下文"):
             self.change(self.root,selection)
             raise Notice(f"下一条消息将开始新会话。目录为 {self.root}。原会话已保留。")
-        if op in ("会话","会话列表","/sessions","搜索","/search"):
-            page=int(arg) if arg.isdecimal() else 1
-            if not 1<=page<=10000:
-                raise Notice("请输入有效页码。")
-            last_list=self.catalog.list(query="" if arg.isdecimal() else arg,page=page)
-            self.picker(ctx).remember_sessions(last_list,receipt)
-            if not last_list:
-                raise Notice("没有匹配的本机会话。")
-            lines=[f"本机会话 · 第 {page} 页"]
-            for i,row in enumerate(last_list,1):
-                title=" ".join(row["title"].split())[:55] or "未命名"
-                archived=" [归档]" if row.get("archived") else ""
-                lines.append(f"{i}. {title}{archived}\n    {Path(row['cwd']).name} · {row['updated']}")
-            raise Notice("\n".join(lines)+"\n5 分钟内回复编号接续，「历史 1」预览，「会话 2」翻页。")
+        if op in SESSION_LIST or cmd in ("上一页","下一页"):
+            self.list_sessions(cmd,ctx,receipt)
         if op in ("历史","/history"):
             row=self.session(arg,ctx,receipt)
             raise Notice(self.catalog.history(row["id"]) or "没有可展示的历史消息。")
@@ -936,7 +987,6 @@ class Tasks(Router, Delivery):
                 raise Notice("请指定会话。")
             row=self.session(arg,ctx,receipt)
             root=self.resume_session(row,selection,ctx=ctx)
-            self.picker(ctx).sessions=None
             raise Notice(f"已选择 {row['title'][:70]}\n{root}\n下一条消息将接续此会话。")
         if op in ("切换目录","切换项目","/cd"):
             if not arg:
@@ -972,6 +1022,13 @@ class Tasks(Router, Delivery):
     def handle(self,text,ctx,items,job,row):
         cmd=text.strip().replace("\u3000"," ")
         if not job:
+            def check_channel(command):
+                op=(command.split(maxsplit=1) or [""])[0]
+                if isinstance(ctx,dict) and (items or op in (
+                        "定时","定时列表","取消定时","发文件","回传","/sendfile","交付","/deliver")):
+                    raise Notice(CHANNEL_ONLY)
+                return op
+
             # A check-in may already be in an older installation's durable queue.
             if not items and progress_query(cmd):
                 raise Notice(self.report(ctx,brief=True))
@@ -982,6 +1039,7 @@ class Tasks(Router, Delivery):
                 raise Notice(action)
             if action:
                 target,follow,resume=action
+                check_channel(follow or "")
                 root=local_path(str(target),self.root)
                 if root!=target:
                     raise Notice("项目路径已改变，请重新选择。")
@@ -1000,16 +1058,24 @@ class Tasks(Router, Delivery):
                 cmd=follow
             elif row.get("project"):
                 raise Notice(BLOCKED)
-            op=cmd.split(maxsplit=1)[0] if cmd else ""
-            if isinstance(ctx,dict) and (items or op in (
-                    "定时","定时列表","取消定时","发文件","回传","/sendfile","交付","/deliver")):
-                raise Notice(CHANNEL_ONLY)
+            op=check_channel(cmd)
             if op in SWITCH:
                 if items:
                     raise Notice(BLOCKED)
                 cmd=" ".join(cmd.split(maxsplit=1))
+                if self.provider=="codex" and op in SESSION_SWITCH:
+                    choice=session_reply(cmd.partition(" ")[2])
+                    if choice and choice[1]:
+                        cmd=choice[1]
+                        op=check_channel(cmd)
+                        if is_switch(cmd):
+                            raise Notice("请一次只选择一个会话或项目。")
+                        meta=self.session(choice[0],ctx,receipt)
+                        self.resume_session(meta,row["id"],ctx=ctx)
+                        if progress_query(cmd):
+                            raise Notice(self.report(ctx,brief=cmd!="状态"))
             elif self.blocked and (items or op not in (
-                    "会话","会话列表","/sessions","搜索","/search","历史","/history",
+                    *SESSION_LIST,"上一页","下一页","历史","/history",
                     "目录","项目","/ls","/pwd","定时列表","取消定时")):
                 raise Notice(BLOCKED)
             if not items:
@@ -1022,6 +1088,9 @@ class Tasks(Router, Delivery):
                     raise
             if self.blocked:
                 raise Notice(BLOCKED)
+            # A fresh task can elicit numbered alternatives from the model.
+            # A subsequent "1" must then reach that task, not an older menu.
+            picker.sessions=None
         if items:
             if self.provider!="codex":
                 raise Notice(f"{NAMES[self.provider]} 在微桥中仅接收文字。处理图片或文件请切到 Codex。")

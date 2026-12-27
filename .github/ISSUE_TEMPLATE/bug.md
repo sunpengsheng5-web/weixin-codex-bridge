@@ -14,6 +14,10 @@ This report is public. Reproduce with dummy data. Omit QR codes, pairing codes, 
 - Windows 版本 / Windows version
 - 渠道与智能体 / Private chat platform and agent
 
+连接问题可从「帮助 → 连接诊断」复制状态。请先检查内容，可遮去时间。
+
+For connection issues, you can copy the status from Help → Connection diagnostics. Review it first and remove timestamps if needed.
+
 ### 最短复现步骤 / Minimal steps
 
 1.

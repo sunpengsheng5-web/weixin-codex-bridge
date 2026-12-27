@@ -16,6 +16,7 @@
     <li><strong>[[扫码并确认权限|Pair your own WeChat]]</strong><p>[[用本人微信扫码，在电脑上确认后，先用 ClawBot 私聊发「状态」。已授权的账号可执行命令，请先选无敏感信息的测试目录。|Scan the code with your own WeChat, confirm on the PC, then send 状态 in the ClawBot chat. This grants access to run commands. Start with a test folder free of private data.]] <a href="$security">[[权限范围|Permissions]]</a></p></li>
   </ol>
   <details><summary>[[如何核对 ZIP？|How do I verify my ZIP?]]</summary>
+  <p>[[可点「选择 ZIP 校验」，或把下载的 ZIP 拖到对应版本上。浏览器只在本机读取和核对文件，不上传。校验通过表示文件与此版本一致，不能代替发布者签名。|Use Verify a ZIP or drop the downloaded ZIP onto the build above. Your browser checks the file locally without uploading it. A match verifies the file against this release. It does not authenticate the publisher.]]</p>
   <p>[[在下载目录打开 PowerShell，执行下面这行。输出的 SHA-256 应与对应版本完全一致，不区分字母大小写。摘要不同请勿运行。|Open PowerShell in your download folder. Run this command and compare the entire hash with your selected version, ignoring letter case. Stop if it differs.]]</p>
   <code class="hash-command">Get-FileHash -LiteralPath .\Weiqiao-Windows-x64-portable.zip -Algorithm SHA256</code></details>
   <details><summary>[[装过其他版本怎么办？|What if I already use Weiqiao?]]</summary>

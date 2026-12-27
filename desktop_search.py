@@ -2,10 +2,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from sessions import Catalog
+
 
 def _rows(catalog,query,page):
-    items=catalog.list(query=query,page=page)
-    return [(r["id"],(r["title"],Path(r["cwd"]).name,r["updated"])) for r in items]
+    items=catalog.list(query=query,page=page,lookahead=True)
+    shown=items[:Catalog.PAGE_SIZE]
+    rows=[(r["id"],(r["title"],Path(r["cwd"]).name,r["updated"])) for r in shown]
+    return rows,{r["id"]:r["cwd"] for r in shown},len(items)>len(shown)
 
 
 class SessionSearch:

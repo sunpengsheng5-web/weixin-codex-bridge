@@ -96,6 +96,18 @@ class SiteTests(unittest.TestCase):
                     self.assertEqual(info["id"], info["data-film"])
                     self.assertTrue(info["href"].endswith(".mp4"))
 
+    def test_local_file_verification_uses_exact_sizes_and_never_submits_a_form(self):
+        for locale in ("","en/"):
+            page=self.pages[locale+"download/"]
+            self.assertEqual(set(page.values("article","data-bytes")),
+                             {str(r.size) for r in RELEASES.values()})
+            inputs=[attrs for tag,attrs in page.tags if tag=="input" and attrs.get("type")=="file"]
+            self.assertEqual(len(inputs),2)
+            self.assertTrue(all("hidden" in item and item["accept"]==".zip" and "name" not in item
+                                for item in inputs))
+            self.assertFalse(page.values("form","action"))
+            self.assertEqual(page.values("output","aria-live"),["polite","polite"])
+
     def test_readme_links_and_local_documentation(self):
         for name in ("README.md", "README.en.md", "website/README.md"):
             src = ROOT / name

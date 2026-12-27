@@ -8,11 +8,48 @@ import time
 POLL_TTL = 150
 MAX_TIMEOUTS = 3
 HEARTBEAT_TTL = 60
+TASK_STATES = ("running","waiting","held","outbox")
+
+
+def _public_task_counts(raw):
+    if isinstance(raw,dict) and all(type(raw.get(key)) is int and 0<=raw[key]<=100000
+                                    for key in TASK_STATES):
+        return {key:raw[key] for key in TASK_STATES}
+    return None
 
 
 def fresh(stamp, ttl=POLL_TTL, now=None):
     now = time.time() if now is None else now
     return type(stamp) in (int,float) and stamp > 0 and -2 <= now-stamp < ttl
+
+
+def diagnostics(data):
+    """Only explicitly selected timestamps, counts and public build metadata leave the UI."""
+    from app_version import REVISION, VERSION
+    now=time.time()
+
+    def clock(key):
+        value=data.get(key)
+        if type(value) not in (int,float) or not 0<value<=now+2:
+            return "暂无"
+        return time.strftime("%m-%d %H:%M:%S",time.localtime(value))
+
+    def count(key):
+        value=data.get(key)
+        return value if type(value) is int and 0<=value<=100000 else 0
+
+    online=data.get("connected") is True and fresh(data.get("last_poll"),now=now)
+    agent={"codex":"Codex","claude":"Claude Code","deepseek":"DeepSeek"}.get(data.get("provider"),"—")
+    return [
+        ("版本",f"{VERSION} · {REVISION[:12] or '源码运行'}"),
+        ("连接","微信在线" if online else "微信连接待确认"),
+        ("服务器响应",clock("last_poll")),
+        ("收到微信消息",clock("last_message")),
+        ("微信文字发送成功",clock("last_delivery")),
+        ("智能体",agent),
+        ("执行中",str(count("running"))),
+        ("任务",f"排队 {count('waiting')}　待确认 {count('held')}　待回传 {count('outbox')}"),
+    ]
 
 
 def process_alive(pid, stamp):
@@ -57,7 +94,10 @@ def current_status(path, *, now=None, check=process_alive):
         if not valid and stage in {"ready","waiting","replied"}:
             stage="stale"
         result=dict(running=True,connected=valid,stage=stage,pid=data["pid"],timestamp=stamp)
-        for key in ("last_poll","last_delivery"):
+        counts=_public_task_counts(data.get("tasks"))
+        if counts is not None:
+            result["tasks"]=counts
+        for key in ("last_poll","last_message","last_delivery"):
             value=data.get(key)
             result[key]=value if type(value) in (int,float) and 0<=value<=stamp+2 else 0
         for key in ("tray","autostart"):

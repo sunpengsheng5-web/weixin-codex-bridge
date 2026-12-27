@@ -9,7 +9,7 @@
 ```powershell
 & .\build-portable.ps1
 if (!$?) { throw '构建失败' }
-$dir = Resolve-Path .\dist\release-v0.4.0-rc.1
+$dir = Resolve-Path .\dist\release-v0.4.0-rc.2
 $meta = Get-Content (Join-Path $dir 'release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($meta.commit -ne (git rev-parse HEAD)) { throw '提交不符' }
 foreach ($line in Get-Content (Join-Path $dir 'SHA256SUMS.txt')) {
@@ -20,27 +20,28 @@ foreach ($line in Get-Content (Join-Path $dir 'SHA256SUMS.txt')) {
 
 构建脚本检查锁定依赖、第三方许可、便携包完整解压和自检。核对 `app_version.py`、Windows 程序属性、「帮助 → 关于」、`release.json`、`_internal/build-info.json` 和自检返回的版本与提交。便携版尚未签名。分发前从可信来源核对校验清单，核对源码包确实来自目标提交。发布仅选取以下五个文件。
 
-- `Weiqiao-Windows-x64-portable.zip` 和 `weixin-codex-bridge-v0.4.0-rc.1.zip`
+- `Weiqiao-Windows-x64-portable.zip` 和 `weixin-codex-bridge-v0.4.0-rc.2.zip`
 - `release.json`、`SHA256SUMS.txt` 和 `install-preview.ps1`
 
 ## 完整回归
 
 [Windows 工作流](../.github/workflows/windows-tests.yml) 在推送与拉取请求上执行离线回归。交互式桌面、本机已签名的 Codex 客户端和压缩包测试由发布机单独执行。不要将微信授权、模型密钥、个人目录或聊天记录交给 CI。
 
-先将[已发布的 v0.3.0 便携包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0)放入对应目录。退出正在运行的微桥，在本机交互式桌面打开新 PowerShell，进入仓库根目录。
+先将[已发布的 v0.3.0 便携包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0)和 [v0.4.0-rc.1 便携包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1)放入各自目录。退出正在运行的微桥，在本机交互式桌面打开新 PowerShell，进入仓库根目录。
 
 ```powershell
 $env:WXCODEX_TRAY_INTEGRATION = '1'
 $env:WEIQIAO_CODEX_INTEGRATION = '1'
 $env:WEIQIAO_VERIFY_CANDIDATE = '1'
 $env:WEIQIAO_PREVIOUS_ZIP = (Resolve-Path .\dist\release-v0.3.0\Weiqiao-Windows-x64-portable.zip).Path
-$env:WEIQIAO_TEST_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.1\Weiqiao-Windows-x64-portable.zip).Path
+$env:WEIQIAO_RC1_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.1\Weiqiao-Windows-x64-portable.zip).Path
+$env:WEIQIAO_TEST_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.2\Weiqiao-Windows-x64-portable.zip).Path
 if ((Get-FileHash $env:WEIQIAO_PREVIOUS_ZIP).Hash -ne 'e2c921a086390792fc160ccc2410ec47d7d6e309322b3cc49df0357723b8b8dc') { throw '旧包校验失败' }
 & .\build\portable-env\Scripts\python.exe -B -m unittest discover -v
 if ($LASTEXITCODE) { throw '回归失败' }
 ```
 
-记录通过、跳过、失败数。确认本机测试没有被跳过。Codex 回环测试使用临时目录和本地模拟模型。安装测试只在临时目录中创建演示账号文件和快捷方式，覆盖全新安装、复用、损坏拒绝、旧版升级、恢复旧版入口和再次升级。
+记录通过、跳过、失败数。确认本机测试没有被跳过。Codex 回环测试使用临时目录和本地模拟模型。安装测试只在临时目录中创建演示账号文件和快捷方式，覆盖全新安装、复用、损坏拒绝、稳定版和 RC1 快捷方式升级、目录占用、自定义参数保留、恢复旧版入口和再次升级。
 
 | 评审范围 | 回归入口 |
 | --- | --- |
@@ -48,7 +49,7 @@ if ($LASTEXITCODE) { throw '回归失败' }
 | W02、W11 附件、错误分类 | `test_media.py`、`test_other_agents.py`、`test_task_safety.py` |
 | W03、W06、W08 收件、拒绝、回传与归档 | `test_bridge.py`、`test_shared_channels.py`、`test_task_safety.py` |
 | W07、W13、W17 健康状态、身份与权限 | `test_health.py`、`test_channel_auth.py`、`test_channel_hub.py`、`test_resident.py` |
-| W09、W10 定时任务和自然语言指令 | `test_schedule_jobs.py`、`test_task_safety.py`、`test_intents.py`、`test_project_picker.py` |
+| W09、W10 定时任务和自然语言指令 | `test_schedule_jobs.py`、`test_task_safety.py`、`test_intents.py`、`test_project_picker.py`、`test_chat_shortcuts.py` |
 | W12、W16 版本、安装与回归 | `test_portable.py`、`test_installer.py`、Windows 离线工作流 |
 | W14、W15 用量和搜索 | `test_task_ledger.py`、`test_sessions.py`、`test_resident.py` |
 

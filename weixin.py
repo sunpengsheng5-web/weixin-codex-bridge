@@ -191,8 +191,10 @@ class Window:
             self.root.deiconify()
         post_status("stale" if stale else self.stage,self.count,tray=self.tray.registered,connected=connected,
                     hidden=self.root.state()=="withdrawn",last_poll=self.last_poll,
+                    last_message=getattr(self.chat,"last_message",0),
                     last_delivery=getattr(self.chat,"last_delivery",0),
-                    supervisor=os.getppid(),autostart=enabled)
+                    supervisor=os.getppid(),autostart=enabled,
+                    tasks=self.chat.task_counts() if self.chat and not self.chat.stopped() else None)
         self.next_heartbeat=time.monotonic()+20
 
     def emit(self, stage, value=None):

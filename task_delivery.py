@@ -187,6 +187,7 @@ class Delivery:
                 return
             if not isinstance(ctx,dict):
                 self.context=ctx
+                self.last_message=int(time.time())
             saved=saved or {}
             if not items and self.transient_command(text.strip()):
                 self.notice_result(key,ctx,"离线期间的操作已过期，未执行。需要时请重新发送。",flush=False)
@@ -250,19 +251,34 @@ class Delivery:
         self.notice_result(key,ctx,"状态待更新" if status else message,
                            flush=False,refresh=status,delayed=True)
 
-    def notice_result(self,key,ctx,message,*,flush=True,status_only=False,refresh=False,delayed=False):
+    def recall(self,key,ctx,message):
+        """A history lookup can span messages. Only retry the unsent suffix."""
+        parts=list(chunks(self._safe_text(message)))
+        for index,part in enumerate(parts):
+            if not self.reply(ctx,part):
+                if not self.stopped() and not self.results_full(route_of(ctx)):
+                    self.notice_result(key,ctx,"".join(parts[index:]),flush=False,
+                                       delayed=True,recalled=True)
+                return
+
+    def notice_result(self,key,ctx,message,*,flush=True,status_only=False,refresh=False,delayed=False,
+                      recalled=False):
         """A refusal is a durable result too. Coalesce duplicate delivery failures."""
         with self.lock:
             if key in self.journal.rows:
                 return
-            if any(r.get("notice") and r.get("result")==message and route_of(r["ctx"])==route_of(ctx)
-                   for r in self.journal.by_state("outbox")):
+            prior=next((r for r in self.journal.by_state("outbox")
+                        if r.get("notice") and r.get("result")==message
+                        and bool(r.get("recalled"))==recalled and route_of(r["ctx"])==route_of(ctx)),None)
+            if prior:
+                if refresh:
+                    prior["refresh_status"]=refresh
                 self.journal.receipt(key)
                 self.store()
                 return
             row=self.journal.add(key,"本机操作提示",ctx,[],None,self.root,self.thread_id,self.selection)
             row.update(state="outbox",answer=False,result=message,offset=0,notice=True,
-                       status_only=status_only,refresh_status=refresh,provider=self.provider,
+                       status_only=status_only,refresh_status=refresh,recalled=recalled,provider=self.provider,
                        retry_at=time.time()+(TEXT_RETRY[0] if delayed else 0))
             self.store()
         if flush:
@@ -318,9 +334,12 @@ class Delivery:
                     continue
                 if not self.send_files(row,ctx):
                     continue
-                message=self.report(ctx,brief=True) if row.get("refresh_status") else row["result"]
+                refresh=row.get("refresh_status")
+                message=self.report(ctx,brief=refresh!="full") if refresh else row["result"]
                 parts=list(chunks(message))
                 for part in parts[row["offset"]:]:
+                    if self.journal.rows.get(row["key"]) is not row:
+                        break
                     # Reuse the same per-part client ID even after a reconnect or restart.
                     ident=None
                     if not isinstance(ctx,dict):

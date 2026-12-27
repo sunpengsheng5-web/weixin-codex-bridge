@@ -12,6 +12,8 @@ The desktop recording uses the preview app with sample data. The WeChat example 
 
 ## Pick a build
 
+This source tree targets v0.4.0-rc.2. The table reflects the previous build. See [Releases](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases) for current downloads.
+
 Run Weiqiao on a Windows x64 PC that stays awake and online. You need a WeChat account with ClawBot access and a configured agent on the PC. The portable ZIP bundles the runtime. No separate Python installation, OpenClaw gateway, public inbound port or self-hosted server is required.
 
 | Build | When to use it | Windows x64 |

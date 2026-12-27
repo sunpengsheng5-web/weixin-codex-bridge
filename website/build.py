@@ -94,7 +94,7 @@ def render(page, en):
         for kind, release in RELEASES.items():
             choices.append(template(
                 "package", en, **fields, key=kind, version=release.tag, sha=release.sha,
-                size=f"{release.size / 1048576:.1f} MiB", file=release.package,
+                size=f"{release.size / 1048576:.1f} MiB", bytes=release.size, file=release.package,
                 prompt=fields[kind + "_prompt"], docs=fields[kind + "_doc"],
                 sums=f"{REPO}/releases/download/{release.tag}/SHA256SUMS.txt",
                 label=tr("[[稳定版|Stable]]" if kind == "stable" else "[[候选版|Preview]]", en),

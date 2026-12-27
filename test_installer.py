@@ -82,6 +82,90 @@ finally { $guard.Dispose() }
         self.assertIn("ALREADY_RUNNING", output)
         self.assertFalse(self.home.exists())
 
+    @unittest.skipUnless(os.environ.get("WEIQIAO_RC1_ZIP"),"requires verified RC1 portable ZIP")
+    def test_existing_candidate_shortcut_and_custom_link(self):
+        # Recreate the published RC1 layout without running an obsolete installer.
+        import hashlib
+        import zipfile
+        previous=Path(os.environ["WEIQIAO_RC1_ZIP"]).resolve()
+        with previous.open("rb") as stream:
+            self.assertEqual(hashlib.file_digest(stream,"sha256").hexdigest(),
+                             "6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635")
+            with zipfile.ZipFile(stream) as bundle:
+                bundle.extractall(self.base)
+        self.home.mkdir(parents=True)
+        (self.base/"Weiqiao").rename(self.home/"v0.4.0-rc.1")
+        self.env["WQ_TEMPLATE"]=str(ROOT/"install.ps1")
+        output=self.run_ps(r"""
+$base=Join-Path (Get-Item -LiteralPath $env:LOCALAPPDATA).FullName 'Programs\Weiqiao'
+$previousExe=Join-Path $base 'v0.4.0-rc.1\Weiqiao.exe'
+$shell=New-Object -ComObject WScript.Shell
+$file=Join-Path $env:LOCALAPPDATA '微桥.lnk'
+$old=$shell.CreateShortcut($file)
+$old.TargetPath=$previousExe
+$old.WorkingDirectory=[IO.Path]::GetDirectoryName($previousExe)
+$old.IconLocation="$previousExe,0"
+$old.Save()
+if ($env:WEIQIAO_VERIFY_CANDIDATE -eq '1') {
+    . $env:WQ_INSTALL_SCRIPT -PackagePath $env:WEIQIAO_TEST_ZIP -NoShortcut -NoLaunch
+} else {
+    # Load installer functions via its already-running path for a pre-build test.
+    $guard=[Threading.Mutex]::new($false,'Local\WeixinCodexChatSupervisorV2')
+    try { . $env:WQ_TEMPLATE -NoShortcut } finally { $guard.Dispose() }
+    $version='v0.4.0-rc.2'
+    $target=Join-Path $base $version
+    $exe=Join-Path $target 'Weiqiao.exe'
+    [void][IO.Directory]::CreateDirectory($target)
+    [IO.File]::WriteAllText($exe,'offline placeholder, never executed')
+}
+$link=$shell.CreateShortcut($file)
+$link.Arguments='--custom'
+$link.Save()
+Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
+if ($shell.CreateShortcut($file).TargetPath -ne $previousExe) { throw 'custom shortcut overwritten' }
+$link.Arguments=''
+$link.Save()
+Install-WeiqiaoShortcut $exe $env:LOCALAPPDATA
+$current=$shell.CreateShortcut($file)
+if ($current.TargetPath -ne $exe -or $current.WorkingDirectory -ne $target) { throw 'still points to RC1' }
+if (!(Test-Path -LiteralPath $previousExe)) { throw 'old binary removed' }
+Write-Output 'RC_UPGRADE_OK'
+""")
+        self.assertIn("RC_UPGRADE_OK",output)
+
+    def test_temporarily_locked_stage_is_replaced_from_the_verified_zip(self):
+        self.env["WQ_FIXTURE_TREE"]=self._fixture_tree()
+        output=self.run_ps(r"""
+$guard=[Threading.Mutex]::new($false,'Local\WeixinCodexChatSupervisorV2')
+try { . $env:WQ_INSTALL_SCRIPT -NoShortcut } finally { $guard.Dispose() }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$work=(Get-Item -LiteralPath $env:LOCALAPPDATA).FullName
+$stage=Join-Path $work 'Weiqiao'
+$target=Join-Path $work 'target'
+$zip=Join-Path $work 'portable.zip'
+[void][IO.Directory]::CreateDirectory($stage)
+$path=Join-Path $stage 'held.txt'
+[IO.File]::WriteAllText($path,'verified')
+[IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$true)
+$zipHash=Get-WeiqiaoHash $zip
+$treeHash=$env:WQ_FIXTURE_TREE
+[IO.File]::WriteAllText($path,'locked copy')
+$lock=[IO.File]::Open($path,'Open','Read','Read')
+try {
+    function Start-Sleep([int]$Milliseconds) {}
+    Move-WeiqiaoPackage $stage $target $zip
+} finally { $lock.Dispose() }
+if ([IO.File]::ReadAllText((Join-Path $target 'held.txt')) -ne 'verified') { throw 'wrong bytes' }
+Write-Output 'REEXTRACT_OK'
+""")
+        self.assertIn("REEXTRACT_OK",output)
+
+    @staticmethod
+    def _fixture_tree():
+        import hashlib
+        leaf=hashlib.sha256(b"verified").hexdigest()
+        return hashlib.sha256(f"{leaf}  held.txt\n".encode()).hexdigest()
+
     @unittest.skipUnless(os.environ.get("WEIQIAO_VERIFY_CANDIDATE")=="1"
                          and os.environ.get("WEIQIAO_PREVIOUS_ZIP") and os.environ.get("WEIQIAO_TEST_ZIP"),
                          "requires previous and candidate ZIPs")

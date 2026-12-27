@@ -25,8 +25,17 @@ class PortableTests(unittest.TestCase):
             dict(tag="v"+VERSION,commit=rev,bytes=123456,sha256="1"*64,treeSha256="2"*64))
         for entry in ["v"+VERSION,rev,"123456","1"*64,"2"*64]:
             self.assertIn(entry,installer)
-        self.assertIn("v"+VERSION,(build.ROOT/"docs/preview.md").read_text("utf-8"))
-        self.assertIn("v"+VERSION,(build.ROOT/"README.md").read_text("utf-8"))
+        self.assertIn("v"+VERSION,(build.ROOT/"docs/release-checks.md").read_text("utf-8"))
+
+    def test_bundled_guide_is_pinned_to_the_build_without_a_stale_zip_digest(self):
+        import build_portable as build
+        rev="4"*40
+        guide=build.portable_guide({"commit":rev,"repository":"https://example.org/project"})
+        self.assertIn("https://example.org/project/releases/tag/"+build.TAG,guide)
+        self.assertIn("/commit/"+rev,guide)
+        self.assertIn("## 手机操作",guide)
+        self.assertNotIn("blob/main",guide)
+        self.assertNotRegex(guide,r"[0-9a-fA-F]{64}")
 
     def test_self_test_cannot_launch(self):
         with tempfile.TemporaryDirectory() as temp:
