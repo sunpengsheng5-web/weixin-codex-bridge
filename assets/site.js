@@ -9,6 +9,7 @@
   const tracks = all('[data-track]');
   const language = $('[data-language]');
   const languageUrl = language.href;
+  const resetChecks = new Map();
 
   function select(links, key) {
     for (const link of links) {
@@ -25,6 +26,9 @@
     const track = tracks.find(a => a.hash === hash);
     select(examples, example?.dataset.example || 'session');
     select(tracks, track?.dataset.track || 'stable');
+    for (const [panel, reset] of resetChecks) {
+      if (panel.hidden) reset();
+    }
     language.href = languageUrl + (example || track || hash === '#workbench' ? hash : '');
   }
 
@@ -39,6 +43,103 @@
   }
   sync();
   window.addEventListener('hashchange', sync);
+
+  // Never submit a file, filename or checksum. Limit allocations to known build sizes.
+  const packages = all('.package');
+  function verified(panel) {
+    const result = panel.querySelector('.verification');
+    result.dataset.state = 'ok';
+    result.textContent = '✓ ' + panel.dataset.version + tr(' 校验通过。文件与发布的 ZIP 一致。',
+      ' verified. The file matches the published ZIP.');
+  }
+
+  // Carry only the verified release across the user's explicit choice, never the File.
+  function switchButton(match) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'switch-verified';
+    button.textContent = tr('查看 ', 'View ') + match.dataset.version;
+    button.addEventListener('click', () => {
+      const track = tracks.find(link => link.hash === '#' + match.id);
+      track.click();
+      verified(match);
+      track.focus();
+    });
+    return button;
+  }
+
+  for (const panel of packages) {
+    const choose = panel.querySelector('.verify');
+    const input = panel.querySelector('input[type=file]');
+    const result = panel.querySelector('.verification');
+    let generation = 0;
+    function show(state, message) {
+      result.dataset.state = state;
+      result.textContent = message;
+    }
+    resetChecks.set(panel, () => {
+      ++generation;
+      show('', '');
+      panel.classList.remove('dragging');
+    });
+    async function verify(files) {
+      if (panel.hidden) return;
+      const run = ++generation;
+      if (files.length !== 1) {
+        show('error', tr('请一次选择一个 ZIP。', 'Select one ZIP at a time.'));
+        return;
+      }
+      const file = files[0];
+      const possible = packages.filter(p => Number(p.dataset.bytes) === file.size);
+      if (!possible.length) {
+        show('error', tr('文件大小与两个版本都不符。请检查下载是否完整，暂勿运行。',
+          'File size differs from both builds. Check the download before running it.'));
+        return;
+      }
+      show('pending', tr('正在本机核对 SHA-256…', 'Checking SHA-256 on this device…'));
+      try {
+        const hash = await window.crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        if (run !== generation) return;
+        const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+        const match = possible.find(p => p.querySelector('.digest').textContent.trim() === hex);
+        if (match === panel) {
+          verified(panel);
+        } else if (match) {
+          show('error', tr('所选文件与当前版本不符，已匹配另一版本。', 'This ZIP matches a different build. '));
+          result.append(switchButton(match));
+        } else {
+          show('error', tr('SHA-256 不匹配。请勿运行，重新从发布页下载。',
+            'SHA-256 mismatch. Do not run this file. Download it again from Releases.'));
+        }
+      } catch {
+        if (run === generation) show('error', tr('浏览器无法完成校验，请按下方说明用 PowerShell 核对。',
+          'Verification failed. Follow the PowerShell instructions below.'));
+      }
+    }
+    choose.hidden = false;
+    choose.addEventListener('click', () => {
+      ++generation;
+      show('', tr('文件只在本机校验，不上传。', 'Checked on your device. No upload.'));
+      input.click();
+    });
+    input.addEventListener('change', () => {
+      verify(Array.from(input.files));
+      input.value = '';
+    });
+    panel.addEventListener('dragover', event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      panel.classList.add('dragging');
+    });
+    panel.addEventListener('dragleave', event => {
+      if (!panel.contains(event.relatedTarget)) panel.classList.remove('dragging');
+    });
+    panel.addEventListener('drop', event => {
+      event.preventDefault();
+      panel.classList.remove('dragging');
+      verify(Array.from(event.dataTransfer.files));
+    });
+  }
 
   const manual = $('#manual');
   const notice = $('#notice');

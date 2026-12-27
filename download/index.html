@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>下载微桥 · Windows x64</title>
@@ -49,9 +50,9 @@
   <p class="summary">Windows x64 便携版。选好版本后，可直接下载，也可复制指令交给本机智能体。</p>
   <div class="switcher" role="group" aria-label="版本">
     <a data-track="stable" href="#stable">稳定版 <span>v0.3.0</span></a>
-    <a data-track="preview" href="#preview">候选版 <span>v0.4.0-rc.1</span></a>
+    <a data-track="preview" href="#preview">候选版 <span>v0.4.0-rc.2</span></a>
   </div>
-  <div class="packages"><article class="package" id="stable">
+  <div class="packages"><article class="package" id="stable" data-bytes="40643792" data-version="v0.3.0">
   <h2>稳定版 <span>v0.3.0</span></h2>
   <p>日常使用。原版工作台，钉钉与飞书手动配置。</p>
   <div class="buttons">
@@ -59,10 +60,13 @@
     <button class="button copy" type="button" data-copy="请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md 帮我安装并启动微桥。" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>复制安装指令</button>
   </div>
   <div class="checks">
+    <button type="button" class="verify" hidden>选择 ZIP 校验</button>
+    <input type="file" accept=".zip" hidden>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0">发布说明 ↗</a>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md">安装说明 ↗</a>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt">校验清单 ↗</a>
   </div>
+  <output class="verification" aria-live="polite"></output>
   <details>
     <summary>查看安装指令和 SHA-256</summary>
     <p>交给能在这台电脑上操作的智能体，扫码和授权由本人完成。</p>
@@ -72,24 +76,27 @@
   </details>
 </article>
 
-<article class="package" id="preview">
-  <h2>候选版 <span>v0.4.0-rc.1</span></h2>
-  <p>体验编号选项目、微信查进度和钉钉、飞书扫码接入。</p>
+<article class="package" id="preview" data-bytes="40787849" data-version="v0.4.0-rc.2">
+  <h2>候选版 <span>v0.4.0-rc.2</span></h2>
+  <p>选会话并交办任务，查看微信收发时间。支持钉钉、飞书扫码接入。</p>
   <div class="buttons">
-    <a class="button primary package-link" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>下载 ZIP · 38.9 MiB</a>
-    <button class="button copy" type="button" data-copy="请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.1 候选版。" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>复制安装指令</button>
+    <a class="button primary package-link" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/Weiqiao-Windows-x64-portable.zip"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>下载 ZIP · 38.9 MiB</a>
+    <button class="button copy" type="button" data-copy="请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.2 候选版。" hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>复制安装指令</button>
   </div>
   <div class="checks">
-    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1">发布说明 ↗</a>
+    <button type="button" class="verify" hidden>选择 ZIP 校验</button>
+    <input type="file" accept=".zip" hidden>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.2">发布说明 ↗</a>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md">安装说明 ↗</a>
-    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt">校验清单 ↗</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/SHA256SUMS.txt">校验清单 ↗</a>
   </div>
+  <output class="verification" aria-live="polite"></output>
   <details>
     <summary>查看安装指令和 SHA-256</summary>
     <p>交给能在这台电脑上操作的智能体，扫码和授权由本人完成。</p>
-    <code class="prompt">请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.1 候选版。</code>
-    <div class="hash"><span>SHA-256</span><button class="copy" type="button" data-copy="6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635" hidden>复制校验值</button></div>
-    <code class="digest">6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635</code>
+    <code class="prompt">请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.2 候选版。</code>
+    <div class="hash"><span>SHA-256</span><button class="copy" type="button" data-copy="54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c" hidden>复制校验值</button></div>
+    <code class="digest">54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c</code>
   </details>
 </article>
 </div>
@@ -103,6 +110,7 @@
     <li><strong>扫码并确认权限</strong><p>用本人微信扫码，在电脑上确认后，先用 ClawBot 私聊发「状态」。已授权的账号可执行命令，请先选无敏感信息的测试目录。 <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/SECURITY.md">权限范围</a></p></li>
   </ol>
   <details><summary>如何核对 ZIP？</summary>
+  <p>可点「选择 ZIP 校验」，或把下载的 ZIP 拖到对应版本上。浏览器只在本机读取和核对文件，不上传。校验通过表示文件与此版本一致，不能代替发布者签名。</p>
   <p>在下载目录打开 PowerShell，执行下面这行。输出的 SHA-256 应与对应版本完全一致，不区分字母大小写。摘要不同请勿运行。</p>
   <code class="hash-command">Get-FileHash -LiteralPath .\Weiqiao-Windows-x64-portable.zip -Algorithm SHA256</code></details>
   <details><summary>装过其他版本怎么办？</summary>

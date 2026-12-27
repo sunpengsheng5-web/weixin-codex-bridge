@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Weiqiao · Use your Windows Codex sessions from WeChat</title>
@@ -52,9 +53,9 @@
     <p class="summary">Pick up a session from your PC, send a task and check on it with a single question mark. Get the result in the same chat.</p>
     <div class="buttons">
       <a class="button primary" href="../en/download/#preview"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>Get the preview</a>
-      <button class="button copy" type="button" data-copy="Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.1 on this Windows PC." hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>Copy install prompt</button>
+      <button class="button copy" type="button" data-copy="Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.2 on this Windows PC." hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>Copy install prompt</button>
     </div>
-    <p class="version">v0.4.0-rc.1 <span>·</span> Requires an online PC with Codex</p>
+    <p class="version">v0.4.0-rc.2 <span>·</span> Requires an online PC with Codex</p>
     <a class="more" href="../en/download/#stable">Get stable v0.3.0 <span aria-hidden="true">→</span></a>
   </div>
   <div class="stage">
@@ -92,7 +93,7 @@
   <div>
     <h2>Start on your phone.<br>Check on your PC.</h2>
     <div class="examples">
-      <a href="#session" data-example="session"><strong>Resume a session</strong><p>Send 会话 and reply with a number to return to a previous project and its conversation.</p></a>
+      <a href="#session" data-example="session"><strong>Resume a session</strong><p>Send 会话, then “第二个，check the build” to resume the second session and start work.</p></a>
       <a href="#check" data-example="check"><strong>Check progress without queuing</strong><p>Send just “?” for a local status check. This adds no task or model call.</p></a>
       <a href="#history" data-example="history"><strong>Recover a result</strong><p>Send 上次结果 for a saved reply, or resend a pending result from the desktop history without rerunning the task.</p></a>
     </div>
@@ -108,7 +109,7 @@
     </figure>
     <figure id="check">
       <a href="../assets/desktop.png" data-zoom>
-        <picture><source media="(prefers-color-scheme:light)" srcset="../assets/desktop-light.png"><img width="1040" height="684" alt="Connection status and activity log in Chinese" src="../assets/desktop.png" loading="lazy"></picture>
+        <picture><source media="(prefers-color-scheme:light)" srcset="../assets/desktop-light.png"><img width="1041" height="684" alt="Connection status and activity log in Chinese" src="../assets/desktop.png" loading="lazy"></picture>
       </a>
       <figcaption>Preview · Follows the Windows theme, with sample data</figcaption>
     </figure>
@@ -122,6 +123,7 @@
   <h2>Before you start</h2>
   <div>
     <details open><summary>What do I need?</summary><p>Use a WeChat account with ClawBot access. Your Windows x64 PC must stay awake and online with an agent configured. The portable build includes its runtime. No separate Python install, OpenClaw or server is needed.</p></details>
+    <details><summary>Where can I check a missing reply?</summary><p>Send 状态 first. If there is no reply, open 帮助 → 连接诊断 in the preview and compare the latest poll, inbound message and text reply times. Use 补发结果 for a pending reply. <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md#connection">Example</a></p></details>
     <details><summary>Can I use Claude Code or DeepSeek?</summary><p>You can select Claude Code or use DeepSeek via Claude Code. Both accept text and limited file operations without a shell. Each agent has separate sessions. <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/agents.md">Agent setup (中文)</a></p></details>
     <details><summary>Can other chats share a session?</summary><p>Pair your own WeChat account first. The preview lets you give a second private chat full shared-session access or status-only access. Shared chats can read context and operate on projects. Replies return to the originating chat.</p></details>
     <details><summary>Who gets access to my PC?</summary><p>Your authorized WeChat and shared-session accounts can read files and run commands through Codex. Selected messaging platforms and model providers may process content. Use only your own accounts and start in an empty test folder. <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md#security-and-privacy">Read about permissions</a></p></details>

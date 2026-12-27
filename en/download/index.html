@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Download Weiqiao for Windows x64</title>
@@ -49,9 +50,9 @@
   <p class="summary">Portable builds for Windows x64. Download a ZIP or copy an install prompt for your local agent.</p>
   <div class="switcher" role="group" aria-label="Version">
     <a data-track="stable" href="#stable">Stable <span>v0.3.0</span></a>
-    <a data-track="preview" href="#preview">Preview <span>v0.4.0-rc.1</span></a>
+    <a data-track="preview" href="#preview">Preview <span>v0.4.0-rc.2</span></a>
   </div>
-  <div class="packages"><article class="package" id="stable">
+  <div class="packages"><article class="package" id="stable" data-bytes="40643792" data-version="v0.3.0">
   <h2>Stable <span>v0.3.0</span></h2>
   <p>For everyday use. Original interface with manual DingTalk and Feishu setup.</p>
   <div class="buttons">
@@ -59,10 +60,13 @@
     <button class="button copy" type="button" data-copy="Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md to verify, install and launch Weiqiao v0.3.0 on this Windows PC." hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>Copy install prompt</button>
   </div>
   <div class="checks">
+    <button type="button" class="verify" hidden>Verify a ZIP</button>
+    <input type="file" accept=".zip" hidden>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0">Release notes ↗</a>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTALL.md">Install guide (中文) ↗</a>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt">Checksums ↗</a>
   </div>
+  <output class="verification" aria-live="polite"></output>
   <details>
     <summary>View install prompt and SHA-256</summary>
     <p>Use an agent that can run commands on this PC. Handle sign-in and authorization yourself.</p>
@@ -72,24 +76,27 @@
   </details>
 </article>
 
-<article class="package" id="preview">
-  <h2>Preview <span>v0.4.0-rc.1</span></h2>
-  <p>Try numbered project selection, progress checks and QR setup for DingTalk and Feishu.</p>
+<article class="package" id="preview" data-bytes="40787849" data-version="v0.4.0-rc.2">
+  <h2>Preview <span>v0.4.0-rc.2</span></h2>
+  <p>Choose a session and send a task in one reply. Check message times or pair DingTalk and Feishu by QR.</p>
   <div class="buttons">
-    <a class="button primary package-link" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/Weiqiao-Windows-x64-portable.zip"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>Download ZIP · 38.9 MiB</a>
-    <button class="button copy" type="button" data-copy="Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.1 on this Windows PC." hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>Copy install prompt</button>
+    <a class="button primary package-link" href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/Weiqiao-Windows-x64-portable.zip"><svg class="ic" aria-hidden="true"><use href="#download-icon"/></svg>Download ZIP · 38.9 MiB</a>
+    <button class="button copy" type="button" data-copy="Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.2 on this Windows PC." hidden><svg class="ic" aria-hidden="true"><use href="#copy-icon"/></svg>Copy install prompt</button>
   </div>
   <div class="checks">
-    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.1">Release notes ↗</a>
+    <button type="button" class="verify" hidden>Verify a ZIP</button>
+    <input type="file" accept=".zip" hidden>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.2">Release notes ↗</a>
     <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md">Install guide (中文) ↗</a>
-    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.1/SHA256SUMS.txt">Checksums ↗</a>
+    <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.2/SHA256SUMS.txt">Checksums ↗</a>
   </div>
+  <output class="verification" aria-live="polite"></output>
   <details>
     <summary>View install prompt and SHA-256</summary>
     <p>Use an agent that can run commands on this PC. Handle sign-in and authorization yourself.</p>
-    <code class="prompt">Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.1 on this Windows PC.</code>
-    <div class="hash"><span>SHA-256</span><button class="copy" type="button" data-copy="6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635" hidden>Copy checksum</button></div>
-    <code class="digest">6946b2bff25136bddbc94f0135d37fa3c9a8f74e2ee6ea440b2a00f11e331635</code>
+    <code class="prompt">Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.2 on this Windows PC.</code>
+    <div class="hash"><span>SHA-256</span><button class="copy" type="button" data-copy="54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c" hidden>Copy checksum</button></div>
+    <code class="digest">54740643e81f366b6eea3bcb8633f347e82d609f18e091692a47a271d04d0b6c</code>
   </details>
 </article>
 </div>
@@ -103,6 +110,7 @@
     <li><strong>Pair your own WeChat</strong><p>Scan the code with your own WeChat, confirm on the PC, then send 状态 in the ClawBot chat. This grants access to run commands. Start with a test folder free of private data. <a href="https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/README.en.md#security-and-privacy">Permissions</a></p></li>
   </ol>
   <details><summary>How do I verify my ZIP?</summary>
+  <p>Use Verify a ZIP or drop the downloaded ZIP onto the build above. Your browser checks the file locally without uploading it. A match verifies the file against this release. It does not authenticate the publisher.</p>
   <p>Open PowerShell in your download folder. Run this command and compare the entire hash with your selected version, ignoring letter case. Stop if it differs.</p>
   <code class="hash-command">Get-FileHash -LiteralPath .\Weiqiao-Windows-x64-portable.zip -Algorithm SHA256</code></details>
   <details><summary>What if I already use Weiqiao?</summary>

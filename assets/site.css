@@ -122,6 +122,18 @@ footer small{width:100%}
 .package h2 span{color:var(--brand)}
 .package>p,.safety{color:var(--muted);margin-top:10px}
 .checks{gap:26px;margin:19px 0 23px;flex-wrap:wrap;font-size:15px}
+.verify{font-weight:600;color:var(--brand);padding:5px 11px;border:1px solid var(--line);border-radius:7px}
+.verify:hover{background:var(--tint)}
+.package.dragging{outline:2px dashed var(--brand);outline-offset:3px}
+.verification{display:block;line-height:1.6;font-size:15px;color:var(--muted)}
+.verification:not(:empty){margin:-6px 0 18px}
+.verification[data-state=ok]{color:#08744d}
+.verification[data-state=error]{color:#a43525}
+.switch-verified{font:inherit;font-weight:600;color:var(--brand);text-decoration:underline;text-underline-offset:3px;padding:4px 0}
+@media(prefers-color-scheme:dark){
+  .verification[data-state=ok]{color:#7eddb3}
+  .verification[data-state=error]{color:#ffac99}
+}
 .package details{border-top:1px solid var(--line);border-bottom:none;padding-bottom:0}
 .package summary{font-size:16px}
 .safety{align-items:start;gap:10px;font-size:15px;line-height:1.7;padding:2px 5px}
