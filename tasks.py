@@ -112,6 +112,7 @@ class Tasks(Router, Delivery):
         self.profiles=saved.get("profiles",{})
         self.journal=Journal(saved.get("tasks",[]))
         self.ledger=Ledger(saved.get("ledger"))
+        self.restore_file_scope()
         self._restore_profile(saved.get("provider","codex"),saved)
         self.holds=HeldWork(self)
         self.staged=saved.get("staged",{})
@@ -375,7 +376,7 @@ class Tasks(Router, Delivery):
             interrupted=self.journal.by_state("interrupted")
             pending=[r for r in self.journal.by_state("outbox")
                      if self.current_delivery(r,route_of(ctx)) and not r.get("refresh_status")
-                     and not (r.get("files") and transfer)]
+                     and not r.get("files")]
             detail=""
             if transfer and active:
                 detail+="\n"+transfer
@@ -416,6 +417,7 @@ class Tasks(Router, Delivery):
             counts={}
             batches={}
             transfer=self.pending_files()
+            previous=None
             for state,label in (("running","运行中"),("waiting","排队中"),
                                 ("outbox","待回传"),("interrupted","已中断"),("held","待确认")):
                 entries=self.journal.by_state(state)
@@ -430,12 +432,18 @@ class Tasks(Router, Delivery):
                         state_label="发送暂停" if row.get("file_warning") else "发送附件"
                     if row.get("superseded"):
                         state_label="已搁置"
+                        if (row.get("files") and row.get("file_warning") and not self.changing_selection()
+                                and self.current_delivery(row,None,include_previous=True)):
+                            previous=row
+                            state_label="此前待发"
                     rows.append((state_label,project,preview[:80]))
             active=self.active is not None or self.session_wait is not None
+            transfer=transfer or previous
+            progress=self.file_progress(compact=True) or ("此前有待发附件" if previous else "空闲")
             return dict(root=str(self.root),thread=self.thread_id or "",
                         provider=self.provider,deepseek_key_set=bool(self._deepseek_key),
                         blocked=bool(self.blocked or self.reselect),active=active,
-                        progress=self._live_progress()[0] if active else self.file_progress(compact=True) or "空闲",
+                        progress=self._live_progress()[0] if active else progress,
                         transfer=transfer["id"] if transfer else None,batches=batches,
                         transfer_paused=bool(transfer and self.paused_files(transfer)),
                         current_held=len(self.holds.rows(None)),
@@ -474,6 +482,7 @@ class Tasks(Router, Delivery):
         return "任务设置已保存"
 
     def _clear_records(self):
+        self.restore_file_scope()
         self.jobs.clear_offers()
         self.ledger.completed.clear()
         self.last_result=""
@@ -510,6 +519,8 @@ class Tasks(Router, Delivery):
                       if r.get("attempt",{}).get("number")==number),None)
             if not row:
                 raise Notice("此任务没有待回传的结果。")
+            if row.get("files") and not row.get("job") and self.pending_files() is not row:
+                raise Notice("请在原会话的「任务队列」里双击这批附件，选择需要补发的文件。")
             route=route_of(row["ctx"])
             if not self.can_execute(route):
                 raise Notice("原账号已移除，不能将结果发送到其他账号。")
@@ -617,8 +628,8 @@ class Tasks(Router, Delivery):
                 selected=[r["key"] for r in self.journal.by_state("outbox")
                           if r.get("attempt",{}).get("number") in numbers
                           and route_of(r["ctx"]) not in routes and r["key"] not in requests]
-            for key,request in requests.items():
-                self.flush_results(key,refresh_context=True,selected_chat=True,request=request)
+            for key,(request,preview) in requests.items():
+                self.flush_results(key,refresh_context=True,selected_chat=True,request=request,preview=preview)
             if routes:
                 self.flush_results(routes=routes,exclude=requests)
             for key in selected:
@@ -1111,12 +1122,14 @@ class Tasks(Router, Delivery):
             if not pending or self.sending_batch==pending["id"]:
                 return False
             key=pending["key"]
-            prior=self.retry_requests.get(key)
+            prior,preview=self.retry_requests.get(key,(None,None))
+            if preview:
+                return True
             if (prior and prior.category==request.category=="images" and prior.positions
                     and request.positions and not prior.explicit and not request.explicit):
                 numbers=tuple(dict.fromkeys(prior.positions+request.positions))
                 request=Followup("images",positions=numbers)
-            self.retry_requests[key]=request
+            self.retry_requests[key]=(request,None)
             self.retry.set()
             self.wake.set()
             return True

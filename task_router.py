@@ -279,7 +279,7 @@ class Router:
                                       if self.current_delivery(row,route) and not self.changing_selection()
                                       and (not row.get("files") or row is pending)]
                     for row in waiting_delivery:
-                        self.retry_requests.setdefault(row["key"],None)
+                        self.retry_requests.setdefault(row["key"],(None,None))
                 if not waiting_delivery:
                     self.control(key,ctx,"没有待回传的结果。")
                 else:

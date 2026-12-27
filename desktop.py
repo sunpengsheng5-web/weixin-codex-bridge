@@ -934,10 +934,13 @@ class Workbench:
             return
         u=self.u
         win,box=self.dialog("微信附件")
-        can_send=preview["paused"] and preview["current"]
-        heading="待补发" if can_send else "已搁置" if not preview["current"] else "正在发送"
+        can_send=preview["paused"] and preview["same_chat"]
+        heading="待补发" if can_send else "正在发送" if preview["same_chat"] else "已搁置"
+        if can_send and not preview["current"]:
+            heading="此前任务"
         self.label(box,heading+f"  ·  {len(preview['entries'])} 个附件",theme.TEXT,16,True).pack(anchor="w")
-        project=self.label(box,preview["project"],theme.DIM,12)
+        when=datetime.fromtimestamp(preview["created"]).strftime("%m-%d %H:%M")
+        project=self.label(box,preview["project"]+"   ·   "+when,theme.DIM,12)
         project.config(wraplength=u(410),justify="left")
         project.pack(anchor="w",pady=(u(4),u(13)))
         self.rule(box)

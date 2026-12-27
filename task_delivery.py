@@ -69,12 +69,31 @@ class Delivery:
         return any(r.get("switch") and r["id"]!=self.selection
                    for r in self.journal.rows.values() if r["state"] in ("waiting","running"))
 
-    def current_delivery(self,row,route):
+    def current_delivery(self,row,route,*,include_previous=False):
         """Never use the rotating Weixin token as a project or chat identity."""
-        return (not self.blocked and not self.reselect and not row.get("job") and not row.get("superseded")
+        return (not self.blocked and not self.reselect and not row.get("job")
+                and (include_previous or not row.get("superseded"))
                 and route_of(row["ctx"])==route and row.get("provider","codex")==self.provider
                 and row.get("selection")==self.selection and row.get("thread")==self.thread_id
                 and row.get("root") and Path(row["root"])==self.root)
+
+    def restore_file_scope(self):
+        """Carry the boundary forward when upgrading a pre-RC5 journal or clearing history."""
+        for row in self.journal.by_state("held")+self.journal.by_state("outbox"):
+            if (not (row.get("files") or row.get("file_reply")) or row.get("job")
+                    or isinstance(row["ctx"],dict) or row.get("superseded")):
+                continue
+            for item in self.ledger.completed:
+                if (item.get("scope")!="weixin" or item.get("provider")!=row.get("provider","codex")
+                        or item.get("thread")!=row.get("thread") or item.get("outcome")!="ok"
+                        or item.get("root")!=row.get("root")):
+                    continue
+                newer=(item["number"]>row["attempt"]["number"] if "attempt" in row
+                       else item.get("started",0)>row["created"])
+                if newer:
+                    row["superseded"]=True
+                    row.pop("retry_at",None)
+                break
 
     def newer_answer(self,row):
         """Disarm older file prompts and retries without deleting their local records."""
@@ -124,6 +143,9 @@ class Delivery:
             return dict(batch=batch,project=root.name or root.drive,entries=entries,
                         unknown=tuple(i for i,(name,_) in enumerate(original,1) if name in unknown),
                         paused=self.paused_files(row),current=self.pending_files() is row,
+                        same_chat=(not self.changing_selection()
+                                   and self.current_delivery(row,None,include_previous=True)),
+                        created=row["created"],
                         selection=self.selection,version=row.get("file_version",0))
 
     def desktop_update_files(self,preview,numbers=None):
@@ -137,12 +159,12 @@ class Delivery:
                 self._archive(row)
                 self.store()
                 return "已停止发送这批附件"
-            if not preview["paused"] or not preview["current"] or row["key"] in self.retry_requests:
+            if not preview["paused"] or not preview["same_chat"] or row["key"] in self.retry_requests:
                 raise Notice("附件正在发送或会话已变更。")
             available={i for i,_ in preview["entries"]}
             if not numbers or any(type(n) is not int or n not in available for n in numbers):
                 raise Notice("请选择待发附件。")
-            self.retry_requests[row["key"]]=Followup("all",True,tuple(numbers))
+            self.retry_requests[row["key"]]=(Followup("all",True,tuple(numbers)),dict(preview))
             self.retry.set()
             self.wake.set()
             return "已请求补发所选附件"
@@ -467,7 +489,7 @@ class Delivery:
         return False
 
     def flush_results(self,key=None,routes=None,refresh_context=False,due_only=False,*,
-                      selected_chat=False,request=None,exclude=()):
+                      selected_chat=False,request=None,preview=None,exclude=()):
         with self.delivery_lock:
             self.prune_routes()
             with self.lock:
@@ -490,11 +512,17 @@ class Delivery:
                     self.emit("delivery")
                     continue
                 with self.lock:
-                    if selected_chat and (self.changing_selection()
-                                          or not self.current_delivery(row,route_of(row["ctx"]))):
-                        continue
-                    if request and self.pending_files() is not row:
-                        continue
+                    if preview:
+                        # Only the desktop can select a named, older batch in the same chat.
+                        if (not preview["same_chat"] or not request or not request.positions
+                                or not row.get("files") or self.desktop_files(row["id"])!=preview):
+                            continue
+                    else:
+                        if selected_chat and (self.changing_selection()
+                                              or not self.current_delivery(row,route_of(row["ctx"]))):
+                            continue
+                        if request and self.pending_files() is not row:
+                            continue
                     if (not key and row.get("files") and not row.get("job")
                             and not self.current_delivery(row,None)):
                         if row.pop("retry_at",None) is not None:
