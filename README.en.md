@@ -16,7 +16,7 @@ Run Weiqiao on a Windows x64 PC that stays awake and online. You need a WeChat a
 
 | Build | When to use it | Windows x64 |
 | --- | --- | --- |
-| [v0.4.0-rc.3 preview](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.3) | Receive screenshots and ZIP files in WeChat, select a session with a task or pair DingTalk and Feishu by QR. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/SHA256SUMS.txt) |
+| [v0.4.0-rc.6 preview](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.6) | Get task acknowledgements, progress updates and selective screenshot retries in WeChat. Pair DingTalk and Feishu by QR. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/SHA256SUMS.txt) |
 | [v0.3.0 stable](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) | Use the original interface and manual bot setup. Some preview controls are unavailable. | [ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt) |
 
 > [!WARNING]
@@ -29,7 +29,7 @@ Paste **one** prompt into an agent that can operate on your Windows desktop. A w
 **Preview**
 
 ```text
-Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.3 on this Windows PC.
+Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md to verify, install and launch Weiqiao v0.4.0-rc.6 on this Windows PC.
 ```
 
 **Stable**
@@ -50,6 +50,8 @@ Follow https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/INSTAL
 Finish pending confirmations, queued tasks and deliveries before switching builds. Quit the old tray app and extract the new build to a separate folder. Builds under one Windows user share pairing data. Older builds cannot interpret all preview state. The [preview script](docs/preview.md) supports `-RestoreStable` for a verified previous installation. It restores the shortcut, not a snapshot of the account or of modified files.
 
 ## Use the same Codex conversation
+
+The RC6 preview replies as soon as it receives your request. It can give an immediate answer, explain a refusal, or report that a task is starting, queued or waiting for your desktop session. Ongoing work and session waits get updates at about 30 seconds, 90 seconds and 3 minutes, then every 3 minutes. Send `?` to check progress without launching a second task. If a screenshot is missing, use `只发第二张` to request just the second image.
 
 If a reply is delayed, open **帮助 → 连接诊断** on your PC. The three times show the latest server response, incoming WeChat message and successful text reply since startup. The copy button excludes messages, account details and paths.
 

@@ -1,26 +1,26 @@
-# 微桥 v0.4.0-rc.3 · Windows x64 候选版
+# 微桥 v0.4.0-rc.6 · Windows x64 候选版
 
-**[下载 Windows 便携包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/Weiqiao-Windows-x64-portable.zip)**　[安装脚本](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/install-preview.ps1) · [校验清单](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/SHA256SUMS.txt) · [构建信息](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/release.json) · [全部附件](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.3)
+**[下载 Windows 便携包](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/Weiqiao-Windows-x64-portable.zip)**　[安装脚本](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/install-preview.ps1) · [校验清单](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/SHA256SUMS.txt) · [构建信息](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/release.json) · [全部附件](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.6)
 
 [中英文下载页](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/#preview) · [English guide](../README.en.md)
 
-Windows x64 ZIP 共 40,800,447 字节。SHA-256 为 `c98c403452c4180ec61c45befa8ed71399987b1f1db55fea45cf7a59bf183ed8`。只接受 v0.4.0-rc.3 对应的安装脚本和压缩包。
+Windows x64 ZIP 共 40,842,104 字节。SHA-256 为 `70383f348af1b38d167363b21334c8cc78907271546f017fbabee5ec23953233`。只接受 v0.4.0-rc.6 对应的安装脚本和压缩包。
 
-从稳定版 v0.3.0、候选版 v0.4.0-rc.1 或 v0.4.0-rc.2 升级前，等当前任务结束并从托盘退出旧版。同一 Windows 用户的各版本共用微信绑定。升级后新增的待确认任务、只读权限和文件授权需要新版识别，避免交替使用旧版。已有登录启动指向旧程序时，请先从旧版关闭登录启动，再从新版按需打开。
+从稳定版 v0.3.0 或更早的候选版升级时，先等当前任务和回传结束，再从托盘退出旧版。同一 Windows 用户的各版本共用微信绑定。升级后新增的待确认任务、只读权限和文件授权需要新版识别，避免交替使用旧版。已有登录启动指向旧程序时，请先从旧版关闭登录启动，再从新版按需打开。
 
 ## 安装与检查
 
 可以将下面这句话发给能在本机执行操作的智能体。手动安装请从第 1 步开始。
 
 ```text
-请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.3 候选版。
+请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.6 候选版。
 ```
 
 智能体安装时，请从本页链接下载同一候选版的 ZIP、脚本和校验清单。核对两份文件的 SHA-256 并检查脚本后再运行。已有实例时保留当前任务，提醒用户从托盘退出旧版。保持系统安全设置和登录自启不变，扫码及授权由本人完成。
 
 1. 核对可信分发渠道提供的 `SHA256SUMS.txt` 和 `release.json`。程序尚未做 Windows 发布者签名。在[下载页](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/#preview)点「选择 ZIP 校验」，浏览器会在电脑上核对文件，无需上传。若匹配到另一个版本，可点「查看」核对版本和安装说明。也可以用 PowerShell 执行 `Get-FileHash -LiteralPath .\Weiqiao-Windows-x64-portable.zip -Algorithm SHA256`。摘要不同请停止。
 2. 完整解压 ZIP，双击 `Weiqiao\Weiqiao.exe`。也可在确认来源并检查脚本后，将 `install-preview.ps1` 和 ZIP 放在同一目录，执行 `& .\install-preview.ps1`。安装器优先读取同目录的 ZIP，只接受构建时固定的包和文件清单。可加 `-NoLaunch -NoShortcut` 仅安装和自检。
-3. 在「帮助 → 关于」核对版本和提交前 12 位。完整提交、包大小、源代码与文件树摘要见 `release.json`。程序内部保留 `_internal/build-info.json`。签名、安装包摘要和微信授权是独立检查。
+3. 在「帮助 → 关于」核对版本 `0.4.0-rc.6` 和提交前 12 位 `710e4a994218`。完整提交、包大小、源代码与文件树摘要见 `release.json`。程序内部保留 `_internal/build-info.json`。签名、安装包摘要和微信授权是独立检查。
 4. 首次使用由本人扫码和确认权限。已绑定时先找右下角的微桥托盘图标。用本人微信私聊发「状态」，核对项目。这个操作不调用模型。使用智能体需自行安装并登录对应客户端。
 
 如需恢复原来安装的稳定版，请先在候选版处理完待确认、排队和回传，核对渠道权限并关闭登录启动，然后从托盘退出。使用安装脚本升级且保留 v0.3.0 原安装目录时，可执行 `& .\install-preview.ps1 -RestoreStable`。此操作会核对原稳定版文件，只把候选版的开始菜单快捷方式指回旧版。账号数据和程序目录均保留，程序不会自动启动。手动解压的用户可直接选择原程序。旧版无法识别候选版的新任务状态，切勿在有待处理任务时降级。

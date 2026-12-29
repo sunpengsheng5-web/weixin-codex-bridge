@@ -16,7 +16,7 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 
 | 版本 | 适用场景 | 下载和说明 |
 | --- | --- | --- |
-| [v0.4.0-rc.3 候选版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.3) | 微信收取截图和压缩包、搜索会话并交办、钉钉和飞书扫码接入 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/Weiqiao-Windows-x64-portable.zip) · [安装与升级](docs/preview.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.3/SHA256SUMS.txt) |
+| [v0.4.0-rc.6 候选版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.4.0-rc.6) | 微信任务回执、自动报进度、按需补发截图、钉钉和飞书扫码接入 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/Weiqiao-Windows-x64-portable.zip) · [安装与升级](docs/preview.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.4.0-rc.6/SHA256SUMS.txt) |
 | [v0.3.0 稳定版](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/tag/v0.3.0) | 使用原版工作台，钉钉与飞书手动配置 | [下载 ZIP](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/Weiqiao-Windows-x64-portable.zip) · [安装说明](INSTALL.md) · [SHA-256](https://github.com/sunpengsheng5-web/weixin-codex-bridge/releases/download/v0.3.0/SHA256SUMS.txt) |
 
 两个版本均未做 Windows 代码签名，可在[下载页](https://sunpengsheng5-web.github.io/weixin-codex-bridge/download/)选择对应版本，点「选择 ZIP 校验」或拖入 ZIP，浏览器会在本机核对大小和 SHA-256。升级前，先处理待确认任务并等结果回传，再从托盘退出旧版。不同版本共用当前 Windows 用户的账号绑定。
@@ -28,10 +28,10 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 
 将选定版本的这一句发给电脑上能执行命令的 Codex 或 Claude Code。首次扫码和授权由本人完成。
 
-**体验 v0.4.0-rc.3 候选版**
+**体验 v0.4.0-rc.6 候选版**
 
 ```text
-请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.3 候选版。
+请按 https://github.com/sunpengsheng5-web/weixin-codex-bridge/blob/main/docs/preview.md 帮我校验、安装并启动微桥 v0.4.0-rc.6 候选版。
 ```
 
 **安装稳定版 v0.3.0**
@@ -93,9 +93,15 @@ Windows x64 便携包已含运行环境，无需另装 Python、OpenClaw 或自�
 交付 生成一个清单.txt，列出三条出差前的检查事项，写完后读回核对。
 ```
 
+## 微信任务回执与进度
+
+RC6 在线时，微桥收到指令就会反馈。能直接处理的指令当场回结果，无法执行时说明原因。排队、等待会话和开始执行会分别提示。
+
+长任务在执行或等待会话约 30 秒、90 秒、3 分钟时自动更新，之后每 3 分钟更新一次。随时问「处理到哪一步了」或发「？」即可查看进度，不会再开一项任务。图片没收全可以说「只发第二张」，也可以发「待发」再选编号。
+
 ## 在 Codex 里查看微信对话
 
-以下说明适用于 v0.4.0-rc.3。电脑端改变会话目录后，手机任务会先暂停。回「1」跟随电脑，回「2」留在原目录并开新会话，回「取消」放弃。
+以下说明适用于 v0.4.0-rc.6。电脑端改变会话目录后，手机任务会先暂停。回「1」跟随电脑，回「2」留在原目录并开新会话，回「取消」放弃。
 
 候选版使用本机 [Codex App Server](https://developers.openai.com/codex/app-server/) 保存普通 Codex 对话。微信发出第一条模型任务后，微桥主界面的「在 Codex 中打开」可直达当前对话。新建对话的标题以「微桥 · 项目名」开头。旧版创建的会话可能仍被桌面端默认列表过滤，可在微桥「会话」中选中后点「打开」，再在 Codex 中固定。
 
