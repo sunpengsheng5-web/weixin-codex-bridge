@@ -29,6 +29,16 @@ class TestILink(unittest.TestCase):
         self.stop.wait = Mock(return_value=False)
         self.status = Mock()
 
+    def test_short_receipt_timeout_does_not_change_the_final_response(self):
+        self.client.connect(ACCOUNT)
+        self.http.return_value=response({"ret":0})
+        self.client.send(ACCOUNT["owner"],"original","已收到",client_id="receipt",timeout=3)
+        self.client.send(ACCOUNT["owner"],"original","结果",client_id="result")
+        calls=[call.kwargs for call in self.http.call_args_list]
+        self.assertEqual([c["timeout"] for c in calls],[(3,3),(8,15)])
+        self.assertEqual([c["json"]["msg"]["client_id"] for c in calls],["receipt","result"])
+        self.assertTrue(all(c["json"]["msg"]["context_token"]=="original" for c in calls))
+
     def test_self_login_and_pin(self):
         self.client.ask_pin = Mock(side_effect=["0123", "4321"])
         self.http.side_effect = [

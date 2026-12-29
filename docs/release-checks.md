@@ -9,7 +9,7 @@
 ```powershell
 & .\build-portable.ps1
 if (!$?) { throw '构建失败' }
-$dir = Resolve-Path .\dist\release-v0.4.0-rc.5
+$dir = Resolve-Path .\dist\release-v0.4.0-rc.6
 $meta = Get-Content (Join-Path $dir 'release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($meta.commit -ne (git rev-parse HEAD)) { throw '提交不符' }
 foreach ($line in Get-Content (Join-Path $dir 'SHA256SUMS.txt')) {
@@ -20,7 +20,7 @@ foreach ($line in Get-Content (Join-Path $dir 'SHA256SUMS.txt')) {
 
 构建脚本检查锁定依赖、第三方许可、便携包完整解压和自检。核对 `app_version.py`、Windows 程序属性、「帮助 → 关于」、`release.json`、`_internal/build-info.json` 和自检返回的版本与提交。便携版尚未签名。分发前从可信来源核对校验清单，核对源码包确实来自目标提交。发布仅选取以下五个文件。
 
-- `Weiqiao-Windows-x64-portable.zip` 和 `weixin-codex-bridge-v0.4.0-rc.5.zip`
+- `Weiqiao-Windows-x64-portable.zip` 和 `weixin-codex-bridge-v0.4.0-rc.6.zip`
 - `release.json`、`SHA256SUMS.txt` 和 `install-preview.ps1`
 
 ## 完整回归
@@ -38,13 +38,14 @@ $env:WEIQIAO_RC1_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.1\Weiqiao-Windows-
 $env:WEIQIAO_RC2_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.2\Weiqiao-Windows-x64-portable.zip).Path
 $env:WEIQIAO_RC3_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.3\Weiqiao-Windows-x64-portable.zip).Path
 $env:WEIQIAO_RC4_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.4\Weiqiao-Windows-x64-portable.zip).Path
-$env:WEIQIAO_TEST_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.5\Weiqiao-Windows-x64-portable.zip).Path
+$env:WEIQIAO_RC5_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.5\Weiqiao-Windows-x64-portable.zip).Path
+$env:WEIQIAO_TEST_ZIP = (Resolve-Path .\dist\release-v0.4.0-rc.6\Weiqiao-Windows-x64-portable.zip).Path
 if ((Get-FileHash $env:WEIQIAO_PREVIOUS_ZIP).Hash -ne 'e2c921a086390792fc160ccc2410ec47d7d6e309322b3cc49df0357723b8b8dc') { throw '旧包校验失败' }
 & .\build\portable-env\Scripts\python.exe -B -m unittest discover -v
 if ($LASTEXITCODE) { throw '回归失败' }
 ```
 
-记录通过、跳过、失败数。确认本机测试没有被跳过。Codex 回环测试使用临时目录和本地模拟模型。安装测试只在临时目录中创建演示账号文件和快捷方式，覆盖全新安装、复用、损坏拒绝、稳定版和 RC1 至 RC4 快捷方式升级、目录占用、自定义参数保留、恢复旧版入口和再次升级。RC4 使用本机构建时保留的原始 ZIP，测试会核对该包的摘要。
+记录通过、跳过、失败数。确认本机测试没有被跳过。Codex 回环测试使用临时目录和本地模拟模型。安装测试只在临时目录中创建演示账号文件和快捷方式，覆盖全新安装、复用、损坏拒绝、稳定版和 RC1 至 RC5 快捷方式升级、目录占用、自定义参数保留、恢复旧版入口和再次升级。RC4、RC5 使用本机构建时保留的原始 ZIP，测试会核对各包的摘要。
 
 | 评审范围 | 回归入口 |
 | --- | --- |
@@ -58,6 +59,8 @@ if ($LASTEXITCODE) { throw '回归失败' }
 | W14、W15 用量和搜索 | `test_task_ledger.py`、`test_sessions.py`、`test_resident.py` |
 
 ## 真实环境验收
+
+在本人已授权的微信私聊中检查长任务。确认先收到回执、排队转执行时可看到编号、运行约一分钟有进度。发「怎么又不动了」后确认只查进度，避免新建任务。再测试快速指令只有直接回复，停止和断线重连不补发已过时的提醒。
 
 1. 在独立的 Windows 测试账号上走全新扫码与已有授权升级。检查托盘、系统深浅色、缩放、手动退出、按需登录启动、注销和重启。源码运行用 `python -B weixin.py --status`。便携版用 `Weiqiao.exe --status <新的 JSON 路径>`。分别核对进程、最近收件、最近微信回传和连接状态。
 2. 本人微信选择无敏感信息的测试项目，试发「状态」「项目」和编号。用一条真实任务确认手机收到结果、电脑能打开相同会话。电脑移动目录，验证手机确认前无执行。断网再连，检查待确认、补发和定时记录。

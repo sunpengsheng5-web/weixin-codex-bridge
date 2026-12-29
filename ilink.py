@@ -79,7 +79,7 @@ class ILink:
         try:
             response = self._session.request(
                 "POST" if data is not None else "GET", _base(base) + "/ilink/bot/" + method,
-                params=query, json=data, headers=headers, timeout=(8, timeout),
+                params=query, json=data, headers=headers, timeout=(min(8, timeout) if method=="sendmessage" else 8, timeout),
                 allow_redirects=False,
             )
             if not 200 <= response.status_code < 300:
@@ -197,7 +197,7 @@ class ILink:
             raise RuntimeError("仅可回复扫码用户的有效私聊。")
         return account
 
-    def _send_item(self, peer: str, context_token: str, item: dict, *, client_id=None) -> None:
+    def _send_item(self, peer: str, context_token: str, item: dict, *, client_id=None, timeout=15) -> None:
         account = self._reply_account(peer, context_token)
         msg = {
             "from_user_id": "", "to_user_id": peer,
@@ -206,7 +206,8 @@ class ILink:
             "context_token": context_token,
             "item_list": [item],
         }
-        result=self._call(account["base_url"], "sendmessage", token=account["token"], data={"msg": msg})
+        result=self._call(account["base_url"], "sendmessage", token=account["token"], data={"msg": msg},
+                          timeout=timeout)
         if item["type"] in (2,4):
             # iLink also returns a message_id alone. _call already rejected
             # any explicit error, including an error alongside an ID.
@@ -216,8 +217,8 @@ class ILink:
             if not accepted and "ret" not in result and "errcode" not in result:
                 raise RuntimeError("微信未确认附件发送。")
 
-    def send(self, peer: str, context_token: str, text: str, *, client_id=None) -> None:
+    def send(self, peer: str, context_token: str, text: str, *, client_id=None, timeout=15) -> None:
         if not isinstance(text, str) or not text.strip():
             raise RuntimeError("回复内容不能为空。")
         self._send_item(peer, context_token, {"type": 1, "text_item": {"text": text}},
-                        client_id=client_id)
+                        client_id=client_id,timeout=timeout)

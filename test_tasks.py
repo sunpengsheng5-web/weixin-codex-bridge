@@ -31,7 +31,7 @@ class FakeClient:
         batch, self.batch = self.batch, []
         return "next", batch
 
-    def send(self, peer, context, text, *, client_id=None):
+    def send(self, peer, context, text, *, client_id=None, timeout=15):
         if peer != self.owner or not context:
             raise AssertionError("reply outside the synthetic owner's chat")
         self.sent.append((peer, context, text))

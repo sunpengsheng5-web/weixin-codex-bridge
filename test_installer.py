@@ -102,6 +102,11 @@ finally { $guard.Dispose() }
         self.check_upgrade("v0.4.0-rc.4","WEIQIAO_RC4_ZIP",
                            "f0a2cde5f5c24f02d476d272e316623afeef6282a474dfc3a36adcde1a59916d")
 
+    @unittest.skipUnless(os.environ.get("WEIQIAO_RC5_ZIP"),"requires verified RC5 portable ZIP")
+    def test_rc5_shortcut_and_custom_link(self):
+        self.check_upgrade("v0.4.0-rc.5","WEIQIAO_RC5_ZIP",
+                           "6927c4ad99cde3287255dd89d6d4b3599fbcc51bcbe6bee6ec4e41eb9058052a")
+
     def check_upgrade(self,tag,env,sha):
         # Recreate the published layout without running an obsolete installer.
         import hashlib

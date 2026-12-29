@@ -246,6 +246,7 @@ class HeldWork:
             c.store()
             if result == "":
                 c.pending.put_nowait(c.request(row))
+                c.feedback.watch(row)
                 c.wake.set()
         if result:
             c.reply(ctx, result)

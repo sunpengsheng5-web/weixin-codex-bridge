@@ -59,6 +59,18 @@ def progress_query(text):
     if re.fullmatch(r"[?？]+",cmd):
         return True
     cmd=cmd.rstrip("?？!！。.…")
+    # Bare questions about a submitted instruction are local controls. Preserve questions
+    # about a subject ("订单成功了吗") and compound instructions for the actual agent.
+    quiet=r"(?:怎么|为什么)?(?:又|还|一直)?(?:没(?:有)?(?:动静|反应|反馈|回复)|[不没]动了|卡(?:住|死)?了)"
+    if re.fullmatch(
+            rf"(?:请问[，,]?)?(?:{quiet}[，,])?"
+            r"(?:我?(?:(?:刚才|刚刚|之前)的?)?(?:发了?(?:个|一[条个])?的?)?"
+            r"(?:任务|指令|命令)[，,]?)?"
+            rf"(?:{quiet}|你?(?:有没有|是否)(?:收到|执行成功|成功)(?:(?:我的?)?(?:指令|任务|命令))?"
+            r"|你?(?:已(?:经)?)?(?:收到(?:(?:我的?)?(?:指令|任务|命令))?|(?:执行|提交|发送|处理)?成功)"
+            r"(?:了?没(?:有)?|了?[吗嘛么]))[呢啊呀]?(?:[，,]?(?:至少|请)?给我?个(?:反馈|回复|回音)吧?)?",cmd
+            ) and not inbound_query(cmd):
+        return True
     return bool(re.fullmatch(
         r"(?:(?:请问|问一下|(?:请)?(?:帮我)?(?:看一下|查一下|看看|查查))[，,]?)?(?:现在|目前)?"
         r"(?:(?:上|前)一(?:条|个)(?:的?任务)?|刚才(?:那个|的)?(?:任务)?|这个任务|任务)?"
@@ -158,6 +170,7 @@ class Router:
                 # Receive it as a standalone attachment and retain it for real instructions.
                 text=cmd=""
             else:
+                task_status=False
                 with self.lock:
                     self.holds.last_file_prompt=None
                     if self.attachment_error or (self.incoming and not 0<=time.time()-self.incoming_at<=300):
@@ -168,9 +181,12 @@ class Router:
                         status="正在接收附件。"
                     elif re.search(r"附件|图|照片|文件",cmd):
                         status="当前没有待处理的附件。"
+                    elif self.active or self.session_wait or self.pending.qsize():
+                        status=self.report(ctx,brief=True)
+                        task_status="brief"
                     else:
                         status="收到你的消息了。"
-                self.control(key,ctx,status)
+                self.control(key,ctx,status,status=task_status)
                 return
         feedback=delivery_feedback(cmd) if not items and route is None else None
         if feedback=="ack":
@@ -328,5 +344,5 @@ class Router:
         if not accepted:
             self.notice_result(key,ctx,BLOCKED if is_switch(text) else "已有 15 条消息排队，本条未执行。请稍后重发。")
             return
-        if self.active or self.session_wait:
+        if route is not None and (self.active or self.session_wait):
             self.reply(ctx,"已排队。")

@@ -17,6 +17,7 @@ from health import TASK_STATES
 from ilink import ILink, Expired
 from media import Media
 from task_delivery import Delivery
+from task_feedback import TaskFeedback
 from task_attachments import (Followup, choose, clean_claims, declined, fresh_screenshots, previous,
                               references, requested, resend, screenshot_folder, unlinked_screenshots, without_extras)
 from task_files import ExportApproval, Notice, authorize_export, fingerprint, local_path, safe_attachment, tidy
@@ -81,6 +82,7 @@ class Tasks(Router, Delivery):
         self.retry=threading.Event()
         self.storage_error=False
         self.outgoing=threading.Lock()
+        self.feedback=TaskFeedback(self)
         self.pending=queue.Queue(maxsize=15)
         self.incoming=[]
         self.active_job=None
@@ -130,6 +132,7 @@ class Tasks(Router, Delivery):
         if spawn:
             threading.Thread(target=self.run,name="CodexTasks",daemon=True).start()
             threading.Thread(target=self.timer,name="CodexTimers",daemon=True).start()
+            threading.Thread(target=self.feedback.run,name="WeixinFeedback",daemon=True).start()
 
     def _profile(self):
         return dict(root=str(self.root),thread=self.thread_id,blocked=self.blocked,
@@ -273,6 +276,7 @@ class Tasks(Router, Delivery):
                 row.update(root=None,thread=None)
             self.store()
             self.pending.put_nowait(self.request(row))
+            self.feedback.watch(row)
             self.activity("定时" if job else "任务","任务已加入队列")
             return True
 
@@ -299,6 +303,7 @@ class Tasks(Router, Delivery):
         self.online.clear()
         self.done.set()
         self.wake.set()
+        self.feedback.wake.set()
         with self.lock:
             if self.session_wait:
                 self.session_wait.set()
@@ -317,9 +322,11 @@ class Tasks(Router, Delivery):
             return activity.label or "处理中",activity
         return self.progress,None
 
-    def _running_report(self,ctx):
+    def _running_report(self,ctx,*,automatic=False):
         now=time.monotonic()
         phase,activity=self._live_progress()
+        if automatic and phase not in _PROGRESS.values():
+            phase="处理中"
         number=next((r["attempt"]["number"] for r in self.journal.by_state("running")
                      if "attempt" in r and route_of(r["ctx"])==route_of(ctx)),None)
         prefix=f"任务 #{number} " if number else ""
@@ -363,9 +370,10 @@ class Tasks(Router, Delivery):
             unavailable=self.blocked or self.reselect
             active=self.active or self.session_wait
             transfer=self.file_progress(ctx)
-            status=self._running_report(ctx) if active else (BLOCKED if unavailable else transfer or "空闲")
+            preparing="" if isinstance(ctx,dict) else self.feedback.preparing_status()
+            status=self._running_report(ctx) if active else (BLOCKED if unavailable else preparing or transfer or "空闲")
             if brief:
-                if active:
+                if active or preparing:
                     return status+(f"\n另有 {waiting} 项排队。" if waiting else "")
                 if waiting:
                     return f"有 {waiting} 项排队，尚未开始。"
@@ -755,6 +763,7 @@ class Tasks(Router, Delivery):
                     self.provider=="codex" or text.split()[0] not in SESSION_SWITCH):
                 self.blocked=True
             self.store()
+            self.feedback.watch(row,preparing=True)
         prefix=f"定时任务 {job['id']}\n" if job else ""
         answer=False
         try:
@@ -951,7 +960,7 @@ class Tasks(Router, Delivery):
                 elapsed=time.monotonic()-started
                 if elapsed>=SESSION_WAIT:
                     raise Notice("电脑端仍占用会话，等待超时。任务未执行。")
-                if elapsed>=3 and not notified:
+                if elapsed>=3 and not notified and isinstance(ctx,dict):
                     self.reply(ctx,"电脑端正在使用这个会话，空闲后自动继续。")
                     notified=True
                 if stop.wait(min(SESSION_POLL,SESSION_WAIT-elapsed)) or self.stopped():
@@ -1210,7 +1219,8 @@ class Tasks(Router, Delivery):
                     message=f"已切换到 {root}"
                 if not follow:
                     raise Notice(message+"。")
-                self.reply(ctx,message+"，正在处理你的任务。")
+                if self.reply(ctx,message+"，正在处理你的任务。"):
+                    self.feedback.project_announced(row)
                 cmd=follow
             elif row.get("project"):
                 raise Notice(BLOCKED)

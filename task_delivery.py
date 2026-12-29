@@ -502,7 +502,12 @@ class Delivery:
             return True
 
     def control(self,key,ctx,message,*,status=False):
-        if self.reply(ctx,message) or self.stopped():
+        requested_at=time.monotonic()
+        if self.reply(ctx,message):
+            if status and not isinstance(ctx,dict):
+                self.feedback.observed(requested_at)
+            return
+        if self.stopped():
             return
         # Coalesce transient progress checks per origin and regenerate on delivery.
         self.notice_result(key,ctx,"状态待更新" if status else message,
