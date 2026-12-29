@@ -34,28 +34,28 @@ class TaskFeedbackTests(RelayCase):
 
     def test_typical_three_minutes_reports_acceptance_progress_and_one_result(self):
         def work(agent):
-            self.advance(.7)
-            self.assertEqual(self.texts,[])
-            self.advance(.31)
+            self.advance(0)
             self.assertIn("已收到",self.last)
             self.assertIn("#1",self.last)
             self.assertNotIn("已提交",self.last)
             agent.on_binding(fixture.FRESH,"turn-1")
             agent.tool_activity=ToolActivity(4,"正在运行本机命令",self.now)
-            self.advance(59)
+            self.advance(30)
             self.assertIn("正在运行本机命令",self.last)
-            self.assertIn("1 分钟",self.last)
+            self.assertIn("30 秒",self.last)
             self.assertIn("4 次",self.last)
             self.advance(50)
             self.assertEqual(len(self.texts),2)
             agent.tool_activity=ToolActivity(9,"",self.now)
-            self.advance(70)
+            self.advance(10)
+            self.assertIn("1 分 30 秒",self.last)
+            self.advance(90)
             self.assertIn("3 分钟",self.last)
             self.assertIn("9 次",self.last)
             self.advance(13)
         self.run_task(work)
         self.advance(3600)
-        self.assertEqual(len(self.texts),4)
+        self.assertEqual(len(self.texts),5)
         self.assertEqual(self.last,"任务结果")
         self.assertEqual(self.c.calls,1)
         self.assertEqual(self.c.ledger.budget()["used"],1)
@@ -75,11 +75,35 @@ class TaskFeedbackTests(RelayCase):
         self.assertEqual(len(self.texts),4)
         self.assertEqual(self.c.calls,1)
 
+    def test_rejected_instruction_gets_the_reason_without_claiming_execution(self):
+        self.c.desktop_preferences(1,True)
+        self.t.command("普通任务")
+        self.t.command("第二项")
+        self.assertIn("上限",self.last)
+        self.assertIn("未执行",self.last)
+        self.advance(300)
+        self.assertEqual(len(self.texts),2)
+        self.assertEqual(self.c.calls,1)
+
+    def test_idle_long_run_reports_even_after_eighteen_minutes(self):
+        def work(agent):
+            self.advance(0)
+            self.advance(18*60)
+            self.assertIn("18 分钟",self.last)
+            self.advance(179)
+            self.assertEqual(len(self.texts),2)
+            self.advance(1)
+            self.assertIn("21 分钟",self.last)
+            self.assertIn("暂未收到工具进展",self.last)
+        self.run_task(work)
+        self.assertEqual(len(self.texts),4)
+        self.assertEqual(self.c.calls,1)
+
     def test_queue_notified_once_before_start_on_original_context(self):
         def work(agent):
             self.advance(1.2)
             self.t.receive("新任务")
-            self.advance(1.2)
+            self.advance(0)
             self.assertEqual(len(self.texts),2)
             self.assertIn("排队",self.last)
             self.assertEqual(self.t.client.sent[-1][1],"ctx-2")
@@ -101,6 +125,7 @@ class TaskFeedbackTests(RelayCase):
     def test_human_questions_do_not_create_more_tasks(self):
         def work(agent):
             for text in ("怎么又不动了","我发的指令有没有成功？","收到指令了吗","刚才的任务收到没",
+                         "汇报一下进度","告诉我当前任务处理情况","现在处理进度怎么样了",
                          "怎么没动静啊","卡住了？","我发了个任务怎么没动静","还在处理吗",
                          "我发的任务成功了吗","有没有收到我的指令","执行成功了吗","收到没？","收到了吗",
                          "怎么又不动了，我发了指令有没有成功至少给我个反馈吧"):
@@ -239,16 +264,18 @@ class TaskFeedbackTests(RelayCase):
     def test_user_check_in_suppresses_a_redundant_automatic_progress_message(self):
         def work(agent):
             self.advance(1.2)
-            self.advance(56)
+            self.advance(25)
             self.t.receive("怎么没动静")
             self.advance(4)
             self.assertEqual(len(self.texts),2)
             self.advance(30)
             self.assertEqual(len(self.texts),2)
+            self.advance(30)
+            self.assertIn("1 分 30 秒",self.last)
             self.advance(90)
             self.assertIn("3 分",self.last)
         self.run_task(work)
-        self.assertEqual(len(self.texts),4)
+        self.assertEqual(len(self.texts),5)
 
     def test_checking_while_downloading_never_reports_previous_task_as_current(self):
         self.t.command("第一项")
@@ -270,15 +297,18 @@ class TaskFeedbackTests(RelayCase):
         self.t.command("切换 "+fixture.THREAD)
         def busy(tid):
             if self.c.session_wait:
-                self.advance(1.2)
+                self.advance(0)
                 self.assertIn("空闲后自动继续",self.last)
+                self.advance(30)
+                self.assertIn("等待电脑端",self.last)
+                self.assertIn("30 秒",self.last)
                 self.assertEqual(self.c.calls,0)
                 return False
             return True
         self.t.catalog.is_busy.side_effect=busy
         with patch("tasks.SESSION_POLL",0):
             self.t.command("分析表格")
-        self.assertEqual(len(self.texts),3)
+        self.assertEqual(len(self.texts),4)
         self.assertEqual(self.c.calls,1)
 
     def test_failed_feedback_is_bounded_and_cannot_repeat_the_model_call(self):
@@ -359,7 +389,7 @@ class LiveFeedbackTests(RelayCase):
                 message=self.t.receive("长时间处理")
                 self.assertTrue(started.wait(2))
                 self.assertTrue(accepted.wait(3))
-                self.assertLess(time.monotonic()-before,3.5)
+                self.assertLess(time.monotonic()-before,1.0)
                 self.assertIn("#1",self.last)
                 self.assertIn("Codex",self.last)
                 self.assertEqual(self.t.client.sent[0][1],message["context_token"])

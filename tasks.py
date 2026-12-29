@@ -325,7 +325,7 @@ class Tasks(Router, Delivery):
     def _running_report(self,ctx,*,automatic=False):
         now=time.monotonic()
         phase,activity=self._live_progress()
-        if automatic and phase not in _PROGRESS.values():
+        if automatic and not self.session_wait and phase not in _PROGRESS.values():
             phase="处理中"
         number=next((r["attempt"]["number"] for r in self.journal.by_state("running")
                      if "attempt" in r and route_of(r["ctx"])==route_of(ctx)),None)
@@ -340,7 +340,7 @@ class Tasks(Router, Delivery):
             lines.append(f"{count}{last}更新")
         elif self.session_wait:
             lines.append("空闲后自动继续。")
-        elif now-self.started>=60 and self.provider=="codex":
+        elif now-self.started>=30 and self.provider=="codex":
             lines.append("暂未收到工具进展。")
         return "\n".join(lines)
 
@@ -955,6 +955,7 @@ class Tasks(Router, Delivery):
                 self.started=started
             self.wait_route=route_of(ctx)
             self.session_wait=stop=threading.Event()
+            self.feedback.wake.set()
         try:
             while True:
                 elapsed=time.monotonic()-started
@@ -1395,6 +1396,7 @@ class Tasks(Router, Delivery):
             self.progress="执行中"
             self.cancelled=False
             self.calls+=1
+            self.feedback.wake.set()
         submission="unknown"
         if not job and self.provider=="codex":
             active.on_binding=lambda tid,turn:self.bind_turn(active,row,tid,turn)

@@ -7,8 +7,14 @@ import time
 from ilink import Expired
 from task_ledger import NAMES
 
-ACK_AFTER = 1.0
-PROGRESS_AFTER = (60, 180, 480, 1080)
+# Known states wake the worker immediately. Only a local command still being
+# classified gets a short chance to answer with the result or refusal itself.
+PREPARING_AFTER = .25
+
+
+def progress_step(elapsed):
+    # 30s, 90s, 3 minutes and every 3 minutes thereafter. Skip missed steps.
+    return int(elapsed>=30)+int(elapsed>=90)+int(max(0,elapsed)//180)
 
 
 @dataclass
@@ -68,44 +74,47 @@ class TaskFeedback:
     def _notice(self,row,watch,now):
         c=self.chat
         age=now-watch.received
-        if age<ACK_AFTER:
-            return
         if not watch.preparing:
-            return "queue","已收到，正在排队。"
+            if c.active or c.session_wait or age>=PREPARING_AFTER:
+                return "queue","已收到，正在排队。"
+            return
         if row["state"]=="outbox":
             if (row.get("files") and not row.get("superseded") and not c.paused_files(row)
-                    and (age>=60 or not watch.last)):
+                    and (age>=60 or (not watch.last and age>=PREPARING_AFTER))):
                 progress=c.file_progress() if c.active_files() is row or c.pending_files() is row else ""
                 if progress:
                     return "upload",progress+"。"
             return
         if c.session_wait:
             if not c.session_wait.is_set():
+                step=progress_step(now-c.started)
+                if step:
+                    return f"wait-{step}",c._running_report(row["ctx"],automatic=True)
                 return "wait","已收到，电脑端正在使用这个会话，空闲后自动继续。"
             return
         attempt=row.get("attempt")
         if attempt:
             if not c.active or c.cancelled:
                 return
-            elapsed=now-c.started
-            step=sum(elapsed>=limit for limit in PROGRESS_AFTER)
+            step=progress_step(now-c.started)
             if step:
                 return f"progress-{step}",c._running_report(row["ctx"],automatic=True)
             if watch.last in ("prepare","project"):
                 return
             prefix=f"任务 #{attempt['number']}"
-            if watch.last=="queue" or watch.last=="wait":
-                if now-watch.sent_at<ACK_AFTER:
+            if watch.last=="queue" or watch.last.startswith("wait"):
+                if now-watch.sent_at<1:
                     return
                 return "start",f"{prefix} 开始处理。"
             name=NAMES[attempt["provider"]]
             stage=f"{name} 正在处理" if attempt.get("submission")=="submitted" else f"正在启动 {name}"
             return "start",f"已收到，{prefix} {stage}。"
-        if watch.last in ("queue","project","wait"):
+        if watch.last in ("queue","project") or watch.last.startswith("wait"):
             return
         if row.get("items"):
             return "prepare","已收到消息，正在接收附件。"
-        return "prepare","已收到，正在准备。"
+        if age>=PREPARING_AFTER:
+            return "prepare","已收到，正在准备。"
 
     def _next(self,now):
         c=self.chat
